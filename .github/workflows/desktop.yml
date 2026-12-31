@@ -15,6 +15,11 @@ jobs:
         with:
           python-version: '3.12'
       - run: 'python -m pip install --only-binary=:all: PyMuPDF==1.28.0'
+      - name: Test isolated Edge chat controls
+        run: |
+          python -m pip install "playwright>=1.50,<2"
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/test_chat_draft.py
       - name: Test desktop and CLI
         run: cargo test --locked --manifest-path desktop/Cargo.toml
       - name: Test native bridge

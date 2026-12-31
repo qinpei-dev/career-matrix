@@ -228,7 +228,7 @@ impl Drop for BackgroundPage<'_> {
 
     }
 }
-fn view(app: &AppHandle, i: usize, url: &str, visible: bool, channel: &str, epoch: Option<u64>) -> R<WebviewWindow> {
+pub(crate) fn view(app: &AppHandle, i: usize, url: &str, visible: bool, channel: &str, epoch: Option<u64>) -> R<WebviewWindow> {
     if !safe(i, url) {
         return Err("地址不属于招聘平台".into());
     }

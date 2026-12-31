@@ -459,6 +459,7 @@ fn run_loop(app:AppHandle) {
                         "login_open"=>engine::ipc_open_account(&app,&r.args,epoch),
                         "resume_open"=>engine::ipc_open_resume(&app,&r.args,epoch),
                         "page_layout"=>engine::ipc_page_layout(&app,&r.args,epoch),
+                        "job_intro"=>workflow::job_intro(&app,&r.args,epoch),
                         "jobs_scan"=>engine::ipc_scan(&app,r.id,&r.args,epoch),
                         "resume_inspect"=>engine::ipc_resume(&app,&r.args,epoch),
                         _=>Err("invalid request".into()),
@@ -572,6 +573,7 @@ fn front(app: &AppHandle) {
     });
 }
 fn pause(app: &AppHandle) {
+    workflow::stop_chat();
     let previous={
         let shared=app.state::<Shared>();let mut s=shared.lock().unwrap();
         s.ipc_pausing=true;s.cancel("已暂停")
@@ -586,6 +588,7 @@ fn pause(app: &AppHandle) {
     });
 }
 fn request_shutdown(app:&AppHandle) {
+    workflow::stop_chat();
     let previous={
         let shared=app.state::<Shared>();
         let mut s=shared.lock().unwrap();
@@ -786,7 +789,8 @@ fn main() {
                     // Native close of the last window leaves tray/coordinator.
                     api.prevent_exit();
                 }
-                RunEvent::WindowEvent { event:tauri::WindowEvent::Destroyed, .. } => {
+                RunEvent::WindowEvent { label, event:tauri::WindowEvent::Destroyed, .. } => {
+                    if label=="main" || label.ends_with("-account") {workflow::stop_chat();}
                     // Manager removes the closed window before dispatching
                     // this RunEvent; publish the resulting view count promptly.
                     wake_scheduler(app);

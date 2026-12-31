@@ -235,9 +235,63 @@ $('prefs').onsubmit=async e=>{
  finally{submit.disabled=false}
 };
 let expected=null,revision=0,editedReply=false,readingChat=false;
-$('reply').addEventListener('input',()=>{editedReply=true;$('monitorChat').checked=false});
+let autoGrant=null,autoBusy=false;
+function lockChat(active){
+  for(const id of ['operation','platform','reply','read','monitorChat','placeDraft','copyManual'])$(id).disabled=active;
+  $('limitedToggle').setAttribute('aria-pressed',String(active));
+  $('limitedToggle').textContent=active?'停止自动问候':'开启自动问候';
+}
+function stopLimited(message){
+  const prev=autoGrant;
+  autoGrant=null;
+  if(prev)workflow('chat_stop',{}).catch(()=>toast('请关闭平台窗口以停止自动问候'));
+  lockChat(false);
+  $('limitedState').textContent=message||'';
+  if(prev){
+    expected=null;
+    $('placeDraft').disabled=$('copyManual').disabled=$('limitedToggle').disabled=true;
+  }
+}
+async function runLimited(){
+  const grant=autoGrant;
+  if(!grant||!grant.generation||autoBusy)return;
+  if(!$('review').open||Date.now()>=grant.until*1000)return stopLimited('授权已结束。');
+  autoBusy=true;
+  try{
+    const result=await workflow('chat_tick',{generation:grant.generation});
+    if(autoGrant!==grant)return;
+    if(result.state==='waiting')return;
+    if(result.state==='cooldown'){
+      $('limitedState').textContent='等待 150 秒操作间隔结束。可随时停止。';return;
+    }
+    if(result.state==='observed'&&grant.kind==='greeting'){
+      grant.kind='reply';
+      $('limitedState').textContent='已看到本人招呼气泡，等待一次纯问候。送达情况以平台为准。';
+    }else{
+      stopLimited(result.state==='observed'?'已看到本人回复气泡，本次权限结束。请核实送达情况。':'未核实发送结果，已停止。请检查原会话，不要重复发送。');
+    }
+    await refresh();
+  }catch(e){if(autoGrant===grant)stopLimited(String(e))}
+  finally{autoBusy=false}
+}
+setInterval(runLimited,10000);
+$('limitedToggle').onclick=async e=>{
+  if(!e.isTrusted)return;
+  if(autoGrant)return stopLimited('已停止，请重新读取后再开启。');
+  if(!expected||editedReply||readingChat||!$('review').open)return;
+  const grant={kind:$('operation').value};
+  autoGrant=grant;$('monitorChat').checked=false;lockChat(true);
+  $('limitedState').textContent='已开启，仅使用固定问候语。';
+  try{
+    const ticket=await workflow('chat_arm',{enabled:true,kind:grant.kind,expected});
+    if(autoGrant!==grant){await workflow('chat_stop',{});return}
+    Object.assign(grant,ticket);
+    await runLimited();
+  }catch(err){if(autoGrant===grant)stopLimited(String(err))}
+};
+$('reply').addEventListener('input',()=>{editedReply=true;$('monitorChat').checked=false;$('limitedPanel').hidden=true});
 async function checkIncoming(){
-  if(readingChat||document.hidden||!$('review').open||!$('monitorChat').checked||editedReply||
+  if(autoGrant||readingChat||document.hidden||!$('review').open||!$('monitorChat').checked||editedReply||
     $('operation').value!=='reply'||!expected||$('read').disabled)return;
   const rev=revision,old=expected;
   readingChat=true;
@@ -250,6 +304,7 @@ async function checkIncoming(){
     }
     if(['incoming','last','count'].some(k=>old[k]!==next[k])){
       expected=next;
+      $('limitedPanel').hidden=true;
       showContext(next);
       $('reply').value=preview.draft;
       warn('review',preview.draft?'已按最新来信更新草稿，请重新核对。':'最新来信需要本人回复。');
@@ -266,6 +321,8 @@ function showContext(x){
   $('context').textContent=['第 3 步 · 请核对以下实际页面信息',x.account&&'当前账号：'+x.account,x.company&&'公司：'+x.company,x.name&&'收件人：'+x.name,x.title&&'岗位：'+x.title,x.incoming&&'来信：'+x.incoming,x.resume&&'平台简历名称：'+x.resume].filter(Boolean).join('\n');
 }
 function clearAction(){
+  stopLimited('');
+  $('limitedPanel').hidden=true;
   revision++;expected=null;editedReply=false;
   $('monitorBox').hidden=true;$('monitorChat').checked=false;
   $('placeDraft').disabled=$('placeDraft').hidden=true;
@@ -296,6 +353,10 @@ $('read').onclick=async()=>{
   $('copyManual').hidden=kind==='apply';$('copyManual').disabled=kind==='apply'||kind==='meeting';
   if(chat){
     $('reply').value=preview.draft;
+    $('limitedPanel').hidden=!preview.automatic;
+    $('limitedToggle').disabled=!preview.automatic;
+    $('limitedInfo').textContent=preview.automatic?
+      '开启后将自动点击发送「'+preview.automatic+'」。'+(kind==='greeting'?'随后只自动回复一次纯问候。':'只回复本条纯问候一次。')+'交换联系方式、约面和其他问题转人工。关闭窗口即停。':'';
     $('monitorBox').hidden=kind!=='reply';
     $('placeDraft').disabled=$('placeDraft').hidden=false;
     $('approve').hidden=true;
@@ -310,7 +371,7 @@ $('placeDraft').onclick=async event=>{
  const kind=$('operation').value,site=$('platform').value,body=$('reply').value.trim();
  if(!body)return warn('review','请先填写正文');
  const rev=revision;
- $('monitorChat').checked=false;
+ $('monitorChat').checked=false;$('limitedPanel').hidden=true;
  $('placeDraft').disabled=$('read').disabled=true;
  try{
    const result=await workflow('place_draft',{site,kind,body,expected,confirmed:true});
@@ -344,7 +405,7 @@ $('approve').onclick=async()=>{
  finally{$('read').disabled=false;expected=null}
 };
 function renderHistory(list,q){
- const labels={prepared:'待本人执行 · 未发送',pending:'待核实回执',sent:'本人登记已发送（未自动核实）',confirmed:'本人登记面试已约定',unsent:'确认未发出',cancelled:'已取消'};
+ const labels={prepared:'待本人执行 · 未发送',pending:'待核实回执',observed:'页面已显示 · 送达待核实',sent:'本人登记已发送（未自动核实）',confirmed:'本人登记面试已约定',unsent:'确认未发出',cancelled:'已取消'};
  for(const row of data.history||[]){
    const x=row.expected;
    if(![x.company,x.name,x.title,row.body].join(' ').toLowerCase().includes(q))continue;
@@ -361,7 +422,7 @@ function renderHistory(list,q){
     if(row.body)actions.append(btn('复制已准备的草稿',async()=>{try{await navigator.clipboard.writeText(row.body);toast('草稿已复制，未发送。')}catch{toast('无法复制，请手动复制记录内容。')}}));
     actions.append(receipt('本人已在平台确认发送','sent'),receipt('未发出 / 不再执行','unsent'));
    }
-   if(row.state==='pending')actions.append(receipt('本人已在平台看到发送成功','sent'),receipt('核实未发出','unsent'));
+   if(['pending','observed'].includes(row.state))actions.append(receipt('本人已在平台看到发送成功','sent'),receipt('核实未发出','unsent'));
    if(row.kind==='meeting'&&row.state==='sent')actions.append(receipt('本人核实对方已同意该时间','confirmed'));
    if(row.kind==='meeting'&&['sent','confirmed'].includes(row.state))actions.append(receipt('已取消约面','cancelled'));
    if(row.state==='confirmed')actions.append(btn('导出日历',()=>calendar(row)));

@@ -18,7 +18,7 @@ fn relevant(title: &str) -> bool {
         .iter()
         .any(|k| t.contains(k))
         && ![
-            "销售", "运营", "标注", "学徒", "硕士", "博士", "27届", "培训", "讲师",
+            "销售", "运营", "标注", "学徒", "27届", "培训", "讲师",
         ]
         .iter()
         .any(|k| t.contains(k))

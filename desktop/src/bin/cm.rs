@@ -176,6 +176,15 @@ fn serve() -> io::Result<()> {
     Ok(())
 }
 fn public_request(v:Value)->ResultCM{
+    if v["op"]=="job_intro"{
+        let r=&v["result"];
+        let mut checks=json!({});
+        for key in ["login","active","title","company","location","recipient","fresh","available","clear"] {
+            if let Some(b)=r["checks"][key].as_bool(){checks[key]=json!(b);}
+        }
+        let state=r["state"].as_str().filter(|s|s.len()<=32&&s.bytes().all(|b|b.is_ascii_lowercase()||b==b'_'));
+        return Ok(json!({"request_id":v["request_id"],"state":v["state"],"outcome":state,"checks":checks,"action_id":r["action_id"].as_i64(),"delivery_verified":false}));
+    }
     if matches!(v["op"].as_str(),Some("resume_open"|"page_layout")){return local_ipc::public_page_request(v)}
     if !matches!(v["op"].as_str(),Some("login_open"|"login_refresh")){return Err("unsupported request type".into())}
     let site=v["args"]["site"].as_str().filter(|s|matches!(*s,"boss"|"sxs"|"all"));
@@ -268,6 +277,24 @@ fn run(op: &str, mut args: impl Iterator<Item = String>) -> ResultCM {
                 _ => compact::resume(&args),
             };
         }
+        "greet" => {
+            let a=args.collect::<Vec<_>>();
+            if a.len()!=2{return Err("greet inspect FEED_ID | greet --authorize-one INSPECTION_ID".into())}
+            let id=a[1].parse::<i64>()?;
+            if a[0]=="record-observed" {
+                let mut line=String::new();
+                std::io::stdin().read_line(&mut line)?;
+                let body=line.trim().strip_prefix("已发送").ok_or("expected observed platform label")?;
+                careermatrix_bridge::actions::record_intro_observation(&careermatrix_bridge::store::open()?,id,body,"operator_observed")?;
+                return Ok(json!({"action_id":id,"state":"observed","delivery_verified":false}));
+            }
+            let req=match a[0].as_str(){
+                "inspect"=>json!({"inspect":id}),
+                "--authorize-one"=>json!({"authorize_one":id}),
+                _=>return Err("invalid greeting action".into()),
+            };
+            return local_ipc::submit("job_intro",&req);
+        }
         "page" => {
             let a=args.collect::<Vec<_>>();
             if a.len()!=3 || a[0]!="layout" || a[1]!="--site" || !matches!(a[2].as_str(),"boss"|"sxs"){return Err("cm page layout --site boss|sxs".into());}
@@ -349,7 +376,7 @@ fn run(op: &str, mut args: impl Iterator<Item = String>) -> ResultCM {
     let input = match op {
         "" | "help" | "--help" => {
             return Ok(
-                json!({"usage":"cm.exe find TARGET [CITY] [KEYWORDS] | setup TARGET [CITY] [KEYWORDS] | status | outreach | start | pause | shutdown | rehearse | jobs | jobs run [--limit N] [--offset N] [--save] [--live --site all|boss|sxs] | jobs status|pause|resume|cancel ID | jobs detail ID | jobs wait ID [--timeout SECONDS] | privacy status | privacy protect --confirm | privacy rollback ID --confirm | login [refresh|open --site SITE] | request status|cancel|wait ID | resume edit PATCH.json | resume add-project PROJECT.txt | resume open --site SITE | page layout --site SITE | resume inspect|diff|sync | resume import FILE|--version ID | resume versions | messages | queue | next | prepare feed ID | pin ID | unpin ID | draft ID < UTF8 | mcp","tools":tools()}),
+                json!({"usage":"cm.exe greet inspect FEED_ID | greet --authorize-one INSPECTION_ID | find TARGET [CITY] [KEYWORDS] | setup TARGET [CITY] [KEYWORDS] | status | outreach | start | pause | shutdown | rehearse | jobs | jobs run [--limit N] [--offset N] [--save] [--live --site all|boss|sxs] | jobs status|pause|resume|cancel ID | jobs detail ID | jobs wait ID [--timeout SECONDS] | privacy status | privacy protect --confirm | privacy rollback ID --confirm | login [refresh|open --site SITE] | request status|cancel|wait ID | resume edit PATCH.json | resume add-project PROJECT.txt | resume open --site SITE | page layout --site SITE | resume inspect|diff|sync | resume import FILE|--version ID | resume versions | messages | queue | next | prepare feed ID | pin ID | unpin ID | draft ID < UTF8 | mcp","tools":tools()}),
             )
         }
         "setup" | "find" => json!({"target":args.next(),"city":args.next(),"keywords":args.next()}),

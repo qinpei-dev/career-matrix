@@ -49,11 +49,18 @@ function dashboard(){
   for(const [id,r] of Object.entries(tracked.listings||{})){
     if(!known.has(id)&&/^[\w~-]+$/.test(id))rows.push({...r,id,state:'found',url:'https://www.zhipin.com/job_detail/'+id+'.html'});
   }
+  for(const record of data.history||[]){
+    if(record.kind!=='greeting'||!['observed','sent'].includes(record.state))continue;
+    const url=record.expected?.url;
+    if(!url?.includes('/job_detail/'))continue;
+    const item=rows.find(r=>r.url?.split('?')[0]===url);
+    if(item){item.greeted=true;item.at=record.created}
+  }
   timeline=rows.sort((a,b)=>Number(!!b.greeted)-Number(!!a.greeted)||b.at-a.at);
   $('found').textContent=unique.size;
   $('contacted').textContent=rows.filter(r=>r.greeted).length;
   const outreach=data.outreach;
-  if($('outreachStatus'))$('outreachStatus').textContent=outreach?.state==='blocked_unverified_send_adapter'?'在「招呼与回复」读取当前会话，核对后填入草稿，最后在原平台发送。已核验新回执 '+(outreach.verified_send_receipts??0)+' 条；24小时后仅对确认未回复者准备一次跟进。':'自动招呼状态未核实，不会发消息。';
+  if($('outreachStatus'))$('outreachStatus').textContent=outreach?.state==='manual_or_limited_greeting'?'「招呼与回复」可为当前会话开启自动问候。联系方式、约面及其他沟通由本人处理。':'自动招呼状态未核实，不会发消息。';
   $('delivered').textContent=rows.filter(r=>r.state==='sent').length;
   $('replies').textContent=new Set(chats.map(r=>r.thread||r.id)).size;
   $('unread').textContent=needs?' '+needs:'';

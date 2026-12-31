@@ -130,7 +130,7 @@ fn greeting_tracks_manual_receipt() {
 
 fn action_status(action: &str, state: &str) -> &'static str {
     match (action, state) {
-        (_, "pending") => "receipt_unconfirmed",
+        (_, "pending" | "observed") => "receipt_unconfirmed",
         ("reply" | "greeting" | "apply" | "meeting", "prepared") => "manual_ready",
         ("meeting", "sent") => "meeting_unconfirmed",
         ("reply" | "greeting" | "apply", "sent") | ("meeting", "confirmed" | "cancelled") => "processed",

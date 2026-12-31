@@ -44,7 +44,7 @@ fn register_state(db:&mut Connection,event:&Value,at:u64,initial:&str)->Result<i
     } else if !matches!(kind, "reply" | "meeting" | "greeting")
         || name.is_empty()
         || (kind == "greeting") != incoming.is_empty()
-        || (kind == "greeting" && initial != "prepared")
+        || (kind == "greeting" && initial != "prepared" && event["mode"]!="limited_greeting")
         || body.is_empty()
         || body.chars().count() > 240
     {
@@ -77,8 +77,31 @@ fn register_state(db:&mut Connection,event:&Value,at:u64,initial:&str)->Result<i
     )? {
         return Err("距离上次操作不足 150 秒".into());
     }
+    if event["mode"]=="limited_greeting" {
+        if initial!="pending" || !matches!(kind,"greeting"|"reply") || who["canAuto"]!=true {
+            return Err("不属于站内问候授权".into());
+        }
+        if kind=="reply" && exists("SELECT EXISTS(SELECT 1 FROM contact_actions WHERE recipient=?1 AND action='reply')",&[&recipient])?{
+            return Err("该招聘人已有回复记录，需本人处理".into());
+        }
+    }
     if kind=="greeting" && exists("SELECT EXISTS(SELECT 1 FROM contact_actions WHERE recipient=?1)",&[&recipient])? {
         return Err("已有沟通记录，不能再次准备首次招呼".into());
+    }
+    if kind=="reply" && event["mode"]=="limited_greeting" {
+        let prior:Option<String>=tx.query_row("SELECT max(event) FROM contact_actions WHERE recipient=?1 AND action='greeting'",[&recipient],|r|r.get(0)).map_err(|_|"无法核实首次招呼")?;
+        if let Some(raw)=prior {
+            let v:Value=serde_json::from_str(&raw).map_err(|_|"首次招呼记录无效")?;
+            let same_id=v["observed_id"].is_string() && v["observed_id"]==who["openingId"]
+                && v["expected"]["thread"]==who["thread"];
+            let same_default=matches!(v["receipt_source"].as_str(),Some("operator_observed"|"platform_label"))
+                && who["priorOpening"].as_str().is_some_and(|s|!s.is_empty()&&s==v["body"])
+                && who["openingId"].as_str().is_some_and(|s|!s.is_empty());
+            if !(same_id||same_default) ||
+                ["account","site","title"].iter().any(|k|v["expected"][*k]!=who[*k]){
+                return Err("首次招呼与当前会话不一致，需本人处理".into());
+            }
+        }else if who["count"]!=1{return Err("历史消息未经核实".into())}
     }
     if exists("SELECT EXISTS(SELECT 1 FROM contact_actions WHERE recipient=?1 AND (trigger_key=?2 OR state IN ('pending','prepared')))",&[&recipient,&trigger])?{return Err("已处理过这条来信、已向公司投递或上次回执待核实".into())}
     if exists(
@@ -94,12 +117,37 @@ fn register_state(db:&mut Connection,event:&Value,at:u64,initial:&str)->Result<i
     tx.commit().map_err(|_| "写入失败")?;
     Ok(id)
 }
+// A matching outgoing bubble is local UI evidence, not a delivery receipt.
+pub fn note_outgoing(db:&Connection,id:i64,message:&str)->Result<(),String>{
+    if message.is_empty()||message.len()>200{return Err("缺少可核对的消息编号".into())}
+    let n=db.execute("UPDATE contact_actions SET state='observed',event=json_set(event,'$.observed_id',?1)
+        WHERE id=?2 AND state='pending' AND json_extract(event,'$.mode')='limited_greeting'",params![message,id])
+        .map_err(|_|"无法保存页面观察结果")?;
+    if n!=1{return Err("操作记录状态已变化".into())}
+    Ok(())
+}
+pub fn record_intro_observation(db:&Connection,id:i64,body:&str,source:&str)->Result<(),String>{
+    if !matches!(source,"platform_label"|"operator_observed") || body.is_empty() || body.chars().count()>240 || body.chars().any(char::is_control){
+        return Err("无效的招呼记录".into())
+    }
+    let n=db.execute("UPDATE contact_actions SET state='observed',
+        event=json_set(event,'$.body',?1,'$.receipt_source',?2)
+        WHERE id=?3 AND state='pending' AND action='greeting'
+        AND json_extract(event,'$.mode')='limited_greeting'
+        AND json_extract(event,'$.expected.site')='boss'
+        AND length(json_extract(event,'$.expected.title'))>0
+        AND instr(?1,json_extract(event,'$.expected.title'))>0",
+        params![body,source,id]).map_err(|_|"无法保存观察结果")?;
+    if n!=1{return Err("未匹配待核实的岗位".into())}
+    Ok(())
+}
+
 pub fn receipt(db: &Connection, id: i64, next: &str) -> Result<(), String> {
     let condition = match next {
-        "sent" => "state IN ('pending','prepared')",
+        "sent" => "state IN ('pending','prepared','observed')",
         "confirmed" => "state='sent' AND action='meeting'",
         "cancelled" => "state IN ('sent','confirmed') AND action='meeting'",
-        "unsent" => "state IN ('pending','prepared')",
+        "unsent" => "state IN ('pending','prepared','observed')",
         _ => return Err("无效回执".into()),
     };
     let changes = db
@@ -147,6 +195,60 @@ mod tests {
         assert_eq!(history(&db).unwrap()[0]["sent"],false);
         receipt(&db,id,"sent").unwrap();
         assert!(register_state(&mut db,&v,800,"prepared").is_err());
+    }
+    #[test]
+    fn limited_greetings_do_not_treat_clicks_as_delivery(){
+        let mut db=Connection::open_in_memory().unwrap();
+        init(&db).unwrap();
+        let mut v=event("Example",0);
+        v["kind"]=json!("greeting");
+        v["mode"]=json!("limited_greeting");
+        v["expected"]["incoming"]=json!("");
+        v["expected"]["canAuto"]=json!(true);
+        v["expected"]["thread"]=json!("a");
+        v["body"]=json!("您好，想了解一下这个岗位目前还在招聘吗？");
+        let id=register(&mut db,&v,500).unwrap();
+        assert_eq!(history(&db).unwrap()[0]["state"],"pending");
+        assert!(register(&mut db,&v,800).is_err());
+        note_outgoing(&db,id,"m1").unwrap();
+        assert_eq!(history(&db).unwrap()[0]["sent"],false);
+        v["kind"]=json!("reply");
+        v["body"]=json!("在的，您好！");
+        v["expected"]["incoming"]=json!("在吗");
+        v["expected"]["openingId"]=json!("other");
+        assert!(register(&mut db,&v,800).is_err());
+        v["expected"]["openingId"]=json!("m1");
+        assert!(register(&mut db,&v,649).is_err());
+        let r=register(&mut db,&v,650).unwrap();
+        note_outgoing(&db,r,"m2").unwrap();
+        receipt(&db,r,"sent").unwrap();
+        v["expected"]["incoming"]=json!("你好");
+        assert!(register(&mut db,&v,900).is_err());
+    }
+    #[test]
+    fn observed_default_requires_exact_opening_and_platform_identity(){
+        let mut db=Connection::open_in_memory().unwrap();
+        init(&db).unwrap();
+        let mut v=event("Example",0);
+        v["kind"]=json!("greeting");
+        v["mode"]=json!("limited_greeting");
+        v["expected"]["incoming"]=json!("");
+        v["expected"]["canAuto"]=json!(true);
+        v["expected"]["site"]=json!("boss");
+        v["expected"]["account"]=json!("student");
+        let id=register(&mut db,&v,500).unwrap();
+        assert!(record_intro_observation(&db,id,"wrong job","platform_label").is_err());
+        record_intro_observation(&db,id,"hello engineer","operator_observed").unwrap();
+        v["kind"]=json!("reply");
+        v["expected"]["openingId"]=json!("first");
+        v["expected"]["incoming"]=json!("你好");
+        v["expected"]["priorOpening"]=json!("different");
+        assert!(register(&mut db,&v,800).is_err());
+        v["expected"]["priorOpening"]=json!("hello engineer");
+        v["expected"]["account"]=json!("other");
+        assert!(register(&mut db,&v,800).is_err());
+        v["expected"]["account"]=json!("student");
+        assert!(register(&mut db,&v,800).is_ok());
     }
     fn prepare_fixture(db:&mut Connection,v:&Value)->Result<i64,String>{
         register_state(db,v,500,"prepared")

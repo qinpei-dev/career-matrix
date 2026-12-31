@@ -555,9 +555,8 @@ pub fn evaluate(job: &Value, profile: &Value) -> Value {
     }
     let qualification = degree_requirement(job);
     if let Some(reason) = degree_conflict(&qualification, profile) {
-        return result("rejected", 0, evidence, vec![reason], profile);
-    }
-    if qualification.contains("学历不限")
+        evidence.push(format!("{reason}，保留岗位，可按真实学历申请"));
+    } else if qualification.contains("学历不限")
         || qualification == "不限"
         || qualification.contains("不限学历")
     {
@@ -795,7 +794,8 @@ mod tests {
         assert_eq!(r["match_status"], "rejected");
         assert!(r["reason"].as_str().unwrap().contains("异地"));
         let r = evaluate(&job("AI Agent 实习", "成都", "硕士及以上", DESC), &p);
-        assert_eq!(r["match_status"], "rejected");
+        assert_ne!(r["match_status"], "rejected");
+        assert!(r["evidence"].to_string().contains("按真实学历申请"));
         assert_eq!(
             evaluate(&job("AI Agent 实习", "成都", "硕士优先", DESC), &p)["match_status"],
             "review"

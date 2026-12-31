@@ -96,7 +96,7 @@ pub(crate) fn outreach_summary(index: &Value, now:u64)->Value {
             }
         }
     }
-    json!({"automatic_send":false,"state":"blocked_unverified_send_adapter","first_contact":"direct_click_may_send_default_message","legacy_contact_records":legacy,"verified_send_receipts":0,"followup":{"min_wait_hours":24,"max_per_recipient":1,"eligible":eligible,"state":"requires_verified_receipt_and_fresh_no_reply"},"sent":0})
+    json!({"automatic_send":false,"desktop_limited_greetings":"opt_in_current_chat","state":"manual_or_limited_greeting","first_contact":"direct_click_may_send_default_message","legacy_contact_records":legacy,"verified_send_receipts":0,"followup":{"min_wait_hours":24,"max_per_recipient":1,"eligible":eligible,"state":"requires_verified_receipt_and_fresh_no_reply"},"sent":0})
 }
 fn read_outreach_summary()->Value{
     use std::io::Read;
@@ -104,6 +104,12 @@ fn read_outreach_summary()->Value{
         let mut b=Vec::new();f.take(2*1024*1024+1).read_to_end(&mut b).ok()?;if b.len()>2*1024*1024{return None;}serde_json::from_slice(&b).ok()
     }).unwrap_or(Value::Null);
     let mut result=outreach_summary(&v,store::now());
+    if let Some((observed,pending))=store::open().ok().and_then(|db|
+        db.query_row("SELECT count(*) FILTER(WHERE state='observed'),count(*) FILTER(WHERE state='pending')
+            FROM contact_actions WHERE json_extract(event,'$.mode')='limited_greeting'",[],|r|Ok((r.get::<_,u64>(0)?,r.get::<_,u64>(1)?))).ok()){
+        result["observed_on_page"]=json!(observed);
+        result["unverified_attempts"]=json!(pending);
+    }
     if !v["contacts"].is_object(){result["legacy_contact_records"]=Value::Null;}
     result
 }

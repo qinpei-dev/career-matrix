@@ -14,7 +14,7 @@ fn suggested_reply(incoming:&str)->R<String>{
     Ok(simple["draft"].as_str().or_else(||info["draft"].as_str()).unwrap_or("").to_owned())
 }
 
-// The only writer targets an empty editor. Platform submission is not an IPC operation.
+// Manual placement never submits. Limited greetings have a separate native grant.
 fn chat_draft(app:&AppHandle,w:&WebviewWindow,op:&str,payload:&Value,epoch:u64)->R<Value>{
     let kind=payload["kind"].as_str().filter(|k|matches!(*k,"greeting"|"reply")).ok_or("无效的消息类型")?;
     let gates=app.state::<engine::PageOperations>();
@@ -27,7 +27,7 @@ fn chat_draft(app:&AppHandle,w:&WebviewWindow,op:&str,payload:&Value,epoch:u64)-
     }else{
         suggested_reply(current["incoming"].as_str().ok_or("未找到来信")?)?
     };
-    if op=="chat_preview"{return Ok(json!({"expected":current,"draft":draft}))}
+    if op=="chat_preview"{return Ok(json!({"expected":current,"draft":draft,"automatic":fixed_chat_body(kind,&current).ok()}))}
     if payload["confirmed"]!=true || payload["expected"]!=current{
         return Err("会话、岗位或来信已变化，请重新读取".into())
     }

@@ -54,6 +54,8 @@ fn prepare(w: &WebviewWindow, kind: &str) -> R<Value> {
     Ok(value)
 }
 include!("chat_draft.rs");
+include!("limited_chat.rs");
+include!("boss_intro.rs");
 
 #[tauri::command]
 pub async fn workflow(
@@ -64,6 +66,13 @@ pub async fn workflow(
 ) -> R<Value> {
     check(&window)?;
     let epoch=app.state::<Shared>().lock().unwrap().epoch;
+    if op=="chat_stop" {
+        stop_chat();
+        return Ok(json!(true))
+    }
+    if op=="chat_arm" {
+        return arm_chat(&payload,epoch);
+    }
     tauri::async_runtime::spawn_blocking(move || dispatch(app, op, payload, epoch))
         .await
         .map_err(|_| "操作未完成，请核对平台记录")?
@@ -102,6 +111,9 @@ fn dispatch(app: AppHandle, op: String, payload: Value, epoch:u64) -> R<Value> {
             payload["next"].as_str().ok_or("缺少回执")?,
         )?;
         return Ok(json!(true));
+    }
+    if op=="chat_tick" {
+        return tick_chat(&app,&payload,epoch);
     }
     if op=="confirm" {
         return Err("此版本只登记待本人执行；请在原平台亲自发送或投递".into());

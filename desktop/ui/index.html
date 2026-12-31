@@ -70,7 +70,7 @@
 <small>安全模式：仅准备岗位和简历，发送与投递由本人在平台核实确认。原自动招呼设置保留，但本版本不执行。</small>
 <div class="warn"></div><div class="row end"><button type="button" data-close>取消</button><button type="submit" id="profileSave" class="primary">保存资料</button></div>
 </form></dialog>
-<dialog id="review"><h3>招呼与回复</h3><p>先在内置平台选中会话。核对后可将草稿填入空输入框，最后在平台上点发送。</p>
+<dialog id="review"><h3>招呼与回复</h3><p>在内置平台选好会话后读取页面。可选择有限自动问候，或自行编辑草稿并在平台发送。</p>
 <div class="pair"><label>平台<select id="platform"><option value="boss">BOSS 直聘</option><option value="sxs">实习僧</option></select></label>
 <label>操作<select id="operation"><option value="greeting">首次招呼</option><option value="apply">登记简历投递</option><option value="reply">回复当前来信</option><option value="meeting">提出面试时间</option></select></label></div>
 <label id="monitorBox" hidden><input type="checkbox" id="monitorChat"> 会话打开时自动为新来信拟回复</label>
@@ -78,7 +78,13 @@
 <label id="timeBox" hidden>可面试时间（北京时间，预留一小时）<input type="datetime-local" id="slot"></label>
 <label id="messageBox" hidden>待发送内容<textarea rows="4" id="reply" maxlength="240"></textarea></label>
 <div class="warn"></div>
-<div class="row end"><button data-close>取消</button><button id="read">读取当前页面</button><button id="placeDraft" class="primary" hidden disabled>核对并填入平台</button><button id="copyManual" hidden disabled>复制待本人发送的草稿</button><button class="primary" id="approve" disabled>登记待本人执行</button></div>
+<section id="limitedPanel" hidden>
+<strong>仅当前会话 · 30 分钟</strong>
+<p id="limitedInfo"></p>
+<button type="button" id="limitedToggle">开启自动问候</button>
+<p role="status" id="limitedState"></p>
+</section>
+<div class="row end"><button data-close>关闭</button><button id="read">读取当前页面</button><button id="placeDraft" class="primary" hidden disabled>核对并填入平台</button><button id="copyManual" hidden disabled>复制待本人发送的草稿</button><button class="primary" id="approve" disabled>登记待本人执行</button></div>
 </dialog>
 <dialog id="connect"><h3>让 AI 助手帮你找工作</h3>
 <p>优先使用后台命令 cm.exe help，无需切换主桌面。可选 MCP 接入使用下方配置。</p>

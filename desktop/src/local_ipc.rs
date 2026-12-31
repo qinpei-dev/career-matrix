@@ -11,6 +11,7 @@ fn valid(op:&str,v:&Value)->bool {
     let Some(a)=v.as_object() else{return false};
     let site=v["site"].as_str();
     match op {
+        "job_intro"=>a.len()==1 && ["inspect","authorize_one"].iter().any(|k|v[*k].as_i64().is_some_and(|id|id>0)),
         "login_refresh"=>a.len()==1 && matches!(site,Some("boss"|"sxs"|"all")),
         "resume_inspect"|"login_open"|"resume_open"|"page_layout"=>a.len()==1 && matches!(site,Some("boss"|"sxs")),
         "jobs_scan"=>matches!(site,Some("boss"|"sxs"|"all")) && v["limit"].as_u64().is_some_and(|n|(1..=500).contains(&n)) && a.iter().all(|(k,x)|match k.as_str() {"site"|"limit"=>true,"city"=>x.as_str().is_some_and(|s| matches!(s,"成都"|"北京"|"上海"|"广州"|"深圳"|"杭州"|"重庆"|"南京"|"武汉"|"西安"|"全国")),"target"|"keywords"=>x.as_str().is_some_and(|s|!s.trim().is_empty() && s.chars().count()<=if k=="target"{60}else{300}),_=>false}),

@@ -18,6 +18,7 @@ INCLUDE = [
     "desktop/src/outreach_modal.js",
     "desktop/src/site_search.js",
     "desktop/src/chat_draft.js",
+    "desktop/src/boss_intro.js",
     "desktop/src/*.cjs",
     "desktop/examples/*.rs",
     "desktop/.gitignore",
