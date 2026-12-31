@@ -47,6 +47,12 @@ fn owner(db:&Connection)->R<(u64,String)> {
     let instance=v["ipc_instance"].as_str().filter(|s|!s.is_empty()).ok_or("missing instance")?.to_owned();
     Ok((pid,instance))
 }
+fn existing_scan(db:&Connection,instance:&str,args:&Value)->rusqlite::Result<Option<i64>> {
+    db.query_row("SELECT id FROM cm_ipc WHERE op='jobs_scan' AND
+        ((instance=?1 AND state IN ('queued','running','pause_requested','cancel_requested'))
+         OR (state IN ('paused','partial') AND args=?2))
+        ORDER BY id DESC LIMIT 1",params![instance,args.to_string()],|r|r.get(0)).optional()
+}
 pub fn submit(op:&str,args:&Value)->R<Value>{
     if !valid(op,args){return Err("invalid local request".into());}
     let mut db=store::open()?;init(&db)?;
@@ -55,7 +61,7 @@ pub fn submit(op:&str,args:&Value)->R<Value>{
     let count:u64=tx.query_row("SELECT count(*) FROM cm_ipc WHERE instance=? AND state IN ('queued','running','pause_requested','cancel_requested')",[&instance],|r|r.get(0))?;
     if count>=8{return Err("queue full; check existing tasks".into());}
     if op=="jobs_scan"{
-        let existing:Option<i64>=tx.query_row("SELECT id FROM cm_ipc WHERE op='jobs_scan' AND state IN ('queued','running','paused','partial','pause_requested','cancel_requested') ORDER BY id DESC LIMIT 1",[],|r|r.get(0)).optional()?;
+        let existing=existing_scan(&tx,&instance,args)?;
         if let Some(id)=existing{return Ok(json!({"request_id":id,"state":"existing_task","action_required":"resume_or_cancel"}))}
     }
     tx.execute("INSERT INTO cm_ipc(pid,instance,op,args,state,created,updated) VALUES(?,?,?,?,'queued',?,?)",params![pid,instance,op,args.to_string(),now(),now()])?;
@@ -72,11 +78,11 @@ pub fn status(id:i64)->R<Value>{
 }
 pub(crate) fn safe_summary(v:Value)->Value {
     let mut out=json!({});
-    for k in ["listed","checked","inserted","review","closed","skipped","reused","sent","requested_limit","remaining","pages","pending_count"] {
+    for k in ["listed","checked","inserted","review","closed","skipped","reused","sent","requested_limit","remaining","pages","pending_count","next_batch_at","batches"] {
         if let Some(n)=v[k].as_u64(){out[k]=json!(n)}
     }
     for k in ["limit_reached","open_account_required","manual_action_required"]{if let Some(b)=v[k].as_bool(){out[k]=json!(b)}}
-    const STATES:&[&str]=&["partial","limit_reached","complete","verification","verification_possible","login_required","login_unknown","rate_limited","page_unavailable","unsupported_list","unsupported_detail","unsupported_or_logged_out","pagination_unverified","interrupted","batch_limit","existing_account_open","account_open","other_account_open","resume_open","existing_resume_open","manual_navigation_required","account_not_open","account_not_visible","unsupported_route","layout_observed","guest","authenticated","unknown","unavailable","failed","exhausted","page_scope_changed"];
+    const STATES:&[&str]=&["partial","limit_reached","complete","verification","verification_possible","login_required","login_unknown","rate_limited","page_unavailable","unsupported_list","unsupported_detail","unsupported_or_logged_out","pagination_unverified","interrupted","batch_limit","local_cooldown","existing_account_open","account_open","other_account_open","resume_open","existing_resume_open","manual_navigation_required","account_not_open","account_not_visible","unsupported_route","layout_observed","guest","authenticated","unknown","unavailable","failed","exhausted","page_scope_changed"];
     for k in ["outcome","state","site"]{if let Some(x)=v[k].as_str(){if STATES.contains(&x)||matches!(x,"boss"|"sxs"){out[k]=json!(x)}}}
     if let Some(route)=v["route"].as_str().filter(|s|matches!(*s,"resume"|"job_list"|"job_detail"|"chat"|"home"|"other_platform_page"|"unsupported_route"|"login_required"|"verification")){out["route"]=json!(route);}
     let mut jobs=json!({});
@@ -219,14 +225,14 @@ fn action(id:i64,op:&str)->R<Value>{
         let row:Option<(u64,String,String)>=db.query_row("SELECT pid,instance,state FROM cm_ipc WHERE id=?",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
         if let Some((old_pid,old_instance,state))=row{
             if old_instance!=instance && matches!(state.as_str(),"paused"|"partial"|"queued"|"running"|"pause_requested") && !process_matches(old_pid){
-                if db.execute("UPDATE cm_ipc SET pid=?,instance=?,state='queued',result=NULL,updated=? WHERE id=? AND instance=? AND state=?",params![pid,instance,now(),id,old_instance,state])?==1{return status(id)}
+                if db.execute("UPDATE cm_ipc SET pid=?,instance=?,state='queued',result=CASE WHEN json_extract(result,'$.next_batch_at') IS NOT NULL THEN result END,updated=? WHERE id=? AND instance=? AND state=? AND NOT EXISTS(SELECT 1 FROM cm_ipc other WHERE other.op='jobs_scan' AND other.instance=? AND other.id<>cm_ipc.id AND other.state IN ('queued','running','pause_requested','cancel_requested'))",params![pid,instance,now(),id,old_instance,state,instance])?==1{return status(id)}
             }
         }
     }
     let sql=match op {
         "cancel"=>"UPDATE cm_ipc SET state=CASE WHEN state IN ('running','pause_requested') THEN 'cancel_requested' ELSE 'cancelled' END,updated=? WHERE id=? AND instance=? AND state IN ('queued','paused','partial','running','pause_requested')",
         "pause"=>"UPDATE cm_ipc SET state=CASE WHEN state='running' THEN 'pause_requested' ELSE 'paused' END,updated=? WHERE id=? AND instance=? AND state IN ('queued','running')",
-        "resume"=>"UPDATE cm_ipc SET state='queued',result=NULL,updated=? WHERE id=? AND instance=? AND state IN ('paused','partial')",
+        "resume"=>"UPDATE cm_ipc SET state='queued',result=CASE WHEN json_extract(result,'$.next_batch_at') IS NOT NULL THEN result END,updated=? WHERE id=? AND instance=? AND state IN ('paused','partial') AND NOT EXISTS(SELECT 1 FROM cm_ipc other WHERE other.op='jobs_scan' AND other.instance=cm_ipc.instance AND other.id<>cm_ipc.id AND other.state IN ('queued','running','pause_requested','cancel_requested'))",
         _=>return Err("invalid action".into())
     };
     if db.execute(sql,params![now(),id,instance])?!=1{return Err("task state does not permit action".into())}
@@ -245,14 +251,19 @@ pub fn pause(id:i64)->R<Value>{action(id,"pause")}
 pub fn resume(id:i64)->R<Value>{action(id,"resume")}
 pub fn instance()->&'static str { static ID:std::sync::OnceLock<String>=std::sync::OnceLock::new();ID.get_or_init(||format!("{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos())).as_str() }
 pub struct Request{pub id:i64,pub op:String,pub args:Value}
+fn due_request(db:&Connection,instance:&str,at:u64)->rusqlite::Result<Option<(i64,String,String)>> {
+    db.query_row("SELECT id,op,args FROM cm_ipc WHERE instance=? AND state='queued'
+        AND COALESCE(json_extract(result,'$.next_batch_at'),0)<=? ORDER BY id LIMIT 1",
+        params![instance,at],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()
+}
 pub fn claim(instance:&str)->R<Option<Request>>{
     let mut db=store::open()?;init(&db)?;
     let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let row:Option<(i64,String,String)>=tx.query_row("SELECT id,op,args FROM cm_ipc WHERE instance=? AND state='queued' ORDER BY id LIMIT 1",[instance],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
+    let row=due_request(&tx,instance,now())?;
     let Some((id,op,raw))=row else{return Ok(None)};
     let args=serde_json::from_str::<Value>(&raw).unwrap_or_default();
     if !valid(&op,&args){tx.execute("UPDATE cm_ipc SET state='failed',updated=? WHERE id=?",params![now(),id])?;tx.commit()?;return Ok(None)}
-    tx.execute("UPDATE cm_ipc SET state='running',updated=? WHERE id=?",params![now(),id])?;
+    tx.execute("UPDATE cm_ipc SET state='running',result=NULL,updated=? WHERE id=?",params![now(),id])?;
     tx.commit()?;Ok(Some(Request{id,op,args}))
 }
 pub fn interrupted(id:i64)->bool{
@@ -267,6 +278,16 @@ pub fn finish(id:i64,v:Result<Value,String>){
     if let Ok(db)=store::open(){let _=finish_on(&db,id,state,&result);}
 }
 fn finish_on(db:&Connection,id:i64,state:&str,result:&Value)->rusqlite::Result<usize>{
+    // A successful bounded pass can yield the executor while the site cools down.
+    // Never requeue authentication, verification, rate limits or uncertain pages.
+    let mut result=result.clone();
+    let sites=result["sites"].as_object();
+    let ready=result["batches"].as_u64().is_some_and(|n|n>0 && n<=result["checked"].as_u64().unwrap_or(0)+8) && sites.is_some_and(|s| s.values().any(|v|v=="batch_limit" || v=="local_cooldown")
+        && s.values().all(|v|v=="batch_limit" || v=="exhausted" || v=="local_cooldown"));
+    let state=if state=="partial" && ready {
+        result["next_batch_at"]=json!(now()+150);
+        "queued"
+    } else {state};
     let raw=result.to_string();
     let (state,raw)=if raw.len()<=65536{(state,raw)}else{("failed",json!({"error":"result exceeded storage bound"}).to_string())};
     db.execute("UPDATE cm_ipc SET state=CASE state WHEN 'pause_requested' THEN 'paused' WHEN 'cancel_requested' THEN 'cancelled' ELSE ? END,result=?,updated=? WHERE id=? AND state IN ('running','pause_requested','cancel_requested')",params![state,raw,now(),id])
@@ -274,6 +295,27 @@ fn finish_on(db:&Connection,id:i64,state:&str,result:&Value)->rusqlite::Result<u
 #[cfg(test)]
 mod tests{
  use super::*;
+ #[test]
+ fn batches_yield_and_only_continue_after_success(){
+    let db=Connection::open_in_memory().unwrap();init(&db).unwrap();
+    db.execute("INSERT INTO cm_ipc(pid,instance,op,args,state,created,updated) VALUES(1,'a','jobs_scan','{}','running',0,0)",[]).unwrap();
+    let pass=json!({"batches":1,"sites":{"boss":"batch_limit","sxs":"exhausted"}});
+    finish_on(&db,1,"partial",&pass).unwrap();
+    assert!(due_request(&db,"a",now()+145).unwrap().is_none());
+    assert_eq!(due_request(&db,"a",now()+151).unwrap().unwrap().0,1);
+    assert_eq!(pause_on(&db,"a").unwrap(),1);
+    assert!(due_request(&db,"a",u64::MAX/2).unwrap().is_none());
+    assert_eq!(existing_scan(&db,"a",&json!({})).unwrap(),Some(1));
+    assert_eq!(existing_scan(&db,"a",&json!({"city":"成都"})).unwrap(),None);
+    db.execute("UPDATE cm_ipc SET state='running'",[]).unwrap();
+    finish_on(&db,1,"partial",&json!({"batches":1,"sites":{"boss":"local_cooldown"}})).unwrap();
+    assert!(due_request(&db,"a",now()+151).unwrap().is_some());
+    for reason in ["verification","login_unknown","login_required","rate_limited","unsupported_detail","pagination_unverified"] {
+        db.execute("UPDATE cm_ipc SET state='running'",[]).unwrap();
+        finish_on(&db,1,"partial",&json!({"batches":1,"sites":{"boss":"batch_limit","sxs":reason}})).unwrap();
+        assert!(due_request(&db,"a",now()+300).unwrap().is_none());
+    }
+ }
  #[test] fn allowlist_is_closed(){assert!(valid("jobs_scan",&json!({"site":"all","limit":50})));assert!(!valid("eval",&json!({"site":"all"})));assert!(!valid("jobs_scan",&json!({"site":"all","limit":501})));assert!(!valid("resume_inspect",&json!({"site":"all"})));assert!(!valid("login_refresh",&json!({"site":"boss","url":"https://elsewhere.invalid"})));}
  #[test] fn pause_wins_over_completion_and_does_not_touch_other_instance(){
  let db=Connection::open_in_memory().unwrap();init(&db).unwrap();

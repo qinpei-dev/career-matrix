@@ -2,21 +2,21 @@
  * is interpreted as markup, a command, or a reason to access a platform. */
 let cmTasks=[],taskLoaded=false,taskLoading=false,taskMutating=false,taskIssue='',taskKey='',accountKey='',lastTaskPoll=0;
 const taskStates={queued:'排队中',running:'正在查找',pause_requested:'正在暂停',paused:'已暂停',partial:'部分完成',interrupted:'已中断',cancel_requested:'正在取消',cancelled:'已取消',complete:'已结束',failed:'未完成'};
-const siteStates={complete:'已检查',limit_reached:'达到本次数量上限',partial:'部分完成',verification:'需要本人验证',verification_possible:'可能触发验证，待核实',login_required:'需要登录',guest:'需要登录',login_unknown:'登录状态未知',authenticated:'已登录',unknown:'状态未知',rate_limited:'访问间隔未到，已停止',pagination_unverified:'未能确认下一页',unsupported_list:'无法确认列表结构',unsupported_detail:'无法确认详情结构',page_unavailable:'页面暂不可用',account_open:'平台窗口已打开',existing_account_open:'已有平台窗口',other_account_open:'另一个平台窗口已打开',blocked:'平台限制，已停止',ready:'已读取',unsupported_or_logged_out:'入口或登录状态未核实'};
+const siteStates={local_cooldown:'等待本地访问间隔',batch_limit:'本批已完成',exhausted:'已查完可用列表',page_scope_changed:'页面已切换',resume_open:'简历窗口已打开',existing_resume_open:'已有简历窗口',complete:'已检查',limit_reached:'达到本次数量上限',partial:'部分完成',verification:'需要本人验证',verification_possible:'可能触发验证，待核实',login_required:'需要登录',guest:'需要登录',login_unknown:'登录状态未知',authenticated:'已登录',unknown:'状态未知',rate_limited:'访问间隔未到，已停止',pagination_unverified:'未能确认下一页',unsupported_list:'无法确认列表结构',unsupported_detail:'无法确认详情结构',page_unavailable:'页面暂不可用',account_open:'平台窗口已打开',existing_account_open:'已有平台窗口',other_account_open:'另一个平台窗口已打开',blocked:'平台限制，已停止',ready:'已读取',unsupported_or_logged_out:'入口或登录状态未核实'};
 const taskOps={jobs_scan:'查找岗位',login_refresh:'登录检查',login_open:'打开平台',resume_inspect:'简历检查',resume_open:'打开简历页',page_layout:'页面结构检查'};
 const activeTaskStates=new Set(['queued','running','pause_requested','cancel_requested']);
 const resumableTaskStates=new Set(['paused','partial','interrupted']);
 function countTask(x){return Number.isSafeInteger(x)&&x>=0?x:0}
 function hasActiveTask(){return cmTasks.some(t=>activeTaskStates.has(t.state))}
 function hasPausedTask(){return cmTasks.some(t=>t.op==='jobs_scan'&&resumableTaskStates.has(t.state))}
-function isTaskBlocked(){return !taskLoaded||taskMutating||hasActiveTask()||hasPausedTask()}
+function isTaskBlocked(){return !taskLoaded||taskMutating||hasActiveTask()}
 function siteLabel(site){return site==='boss'?names[0]:site==='sxs'?names[1]:site==='all'?'两个平台':''}
 function safeTask(t){
  if(!t||!Number.isSafeInteger(t.request_id)||t.request_id<1||!Object.hasOwn(taskOps,t.op)||!Object.hasOwn(taskStates,t.state))return null;
- const countKeys=['checked','listed','inserted','review','skipped','closed','requested_limit'];
+ const countKeys=['checked','listed','inserted','review','skipped','closed','requested_limit','next_batch_at'];
  const copyCounts=(x)=>Object.fromEntries(countKeys.filter(k=>Number.isSafeInteger(x?.[k])&&x[k]>=0).map(k=>[k,x[k]]));
  const result=copyCounts(t.result),progress=copyCounts(t.progress);
- result.outcome=['partial','limit_reached'].includes(t.result?.outcome)?t.result.outcome:'';
+ result.outcome=['partial','limit_reached','exhausted'].includes(t.result?.outcome)?t.result.outcome:'';
  result.limit_reached=t.result?.limit_reached===true;
  const knownSite=['boss','sxs','all'];
  const site=knownSite.includes(t.site)?t.site:knownSite.includes(t.args?.site)?t.args.site:knownSite.includes(t.progress?.site)?t.progress.site:knownSite.includes(t.result?.site)?t.result.site:'';
@@ -33,6 +33,7 @@ function safeTask(t){
 }
 function taskStatus(t){
  if(t.state==='complete'&&t.op==='jobs_scan'){
+  if(t.result.outcome==='exhausted')return '已查完可用列表';
   if(t.result.limit_reached)return '本次数量目标已达到';
   if(t.result.outcome==='partial')return '部分完成';
   return '已结束，核对结果';
@@ -46,7 +47,7 @@ function renderTaskPanel(force=false){
  const sig=JSON.stringify([taskLoaded,taskIssue,taskMutating,cmTasks,data.busy,data.enabled,data.source]);
  if(!force&&sig===taskKey)return;taskKey=sig;
  const list=$('taskList'),focused=document.activeElement?.dataset?.taskAction;
- $('taskNotice').textContent=taskIssue?taskIssue:taskMutating?'正在提交本地操作…':hasPausedTask()?'已有可继续的查找任务，请先继续或取消。':'';
+ $('taskNotice').textContent=taskIssue?taskIssue:taskMutating?'正在提交本地操作…':hasPausedTask()?'可继续旧任务，也可用不同条件查找。':'';
  $('taskRefresh').disabled=taskLoading||taskMutating;
  list.replaceChildren();
  if(!taskLoaded){list.append(el('p','暂时无法读取任务。点击刷新记录后重试。','taskEmpty'));return;}
@@ -71,6 +72,7 @@ function renderTaskPanel(force=false){
    }
    if(t.state==='failed')info.append(el('p','未完成。已入库和已核实的记录仍保留。','taskHint'));
   }
+  if(t.state==='queued'&&t.result.next_batch_at)info.append(el('p','下批最早开始时间 '+new Date(t.result.next_batch_at*1000).toLocaleTimeString(),'taskHint'));
   for(const key of ['boss','sxs'])if(t.sites[key])info.append(el('p',siteLabel(key)+'：'+siteStates[t.sites[key]],'taskHint'));
   if(t.op==='resume_inspect'&&t.state==='complete')info.append(el('p','只读检查，未修改在线简历。','taskHint'));
   row.append(info,status);
@@ -117,7 +119,7 @@ function updateTaskControls(){
  const globalPending=[...pending].some(k=>/^(start|stop|source):/.test(k));
  const blocked=isTaskBlocked();
  $('toggle').disabled=!loaded||globalPending||(!legacy&&ready&&!plugin()&&(blocked||data.busy||data.source!=='desktop'));
- $('toggle').textContent=!loaded?'等待本地服务':!ready?'填写求职资料':plugin()?'打开插件目录':legacy?'暂停巡检':taskMutating?'正在提交…':hasActiveTask()?'任务进行中':hasPausedTask()?'已有待续任务':!taskLoaded?'等待读取任务':'查找岗位';
+ $('toggle').textContent=!loaded?'等待本地服务':!ready?'填写求职资料':plugin()?'打开插件目录':legacy?'暂停巡检':taskMutating?'正在提交…':hasActiveTask()?'任务进行中':!taskLoaded?'等待读取任务':'查找岗位';
  $('scope').disabled=legacy||!!data.busy||blocked;
  $('batchLimit').disabled=legacy||!!data.busy||blocked;
  $('quickStart').disabled=!loaded||legacy||!!data.busy||blocked||data.source!=='desktop';
@@ -164,6 +166,7 @@ async function startTask(site){
  try{
   const r=await invoke('cm_task',{op:'start',payload:{site,limit}});
   if(!Number.isSafeInteger(r?.request_id)||r.request_id<=0)throw new Error('missing task receipt');
+  if(r.state==='existing_task'){await refreshTasks();return toast('任务 #'+r.request_id+' 已存在，请继续或取消。');}
   toast('任务 #'+r.request_id+' 已受理，请查看进度。');
   if(!cmTasks.some(t=>t.request_id===r.request_id))cmTasks.unshift({request_id:r.request_id,op:'jobs_scan',state:'queued',site,limit,progress:{},result:{},sites:{},updated:0});
   await refreshTasks();await refresh();if(view!=='home')go('home');

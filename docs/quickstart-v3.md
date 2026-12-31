@@ -2,7 +2,7 @@
 
 用 Rust、Tauri 2 和 SQLite 整理实习机会。支持 BOSS 直聘和实习僧公开职位、未读预览、本地风险分流和草稿、待本人执行工作队列、人工回执及日历导出。程序不会点击发送或投递。
 
-这是供试用的源码候选版。公开列表已在 Windows 上读取。真实招聘会话已经过人工/交互式验证；后台自动发送、真实投递和约面回执尚未通过完整验收。网站改版时可能需要在原页面完成。本版本仅准备与登记，任何发送、投递、联系方式交换或约面均由本人在原平台操作。
+这是供试用的源码候选版。公开列表已在 Windows 上读取。后台自动发送、真实投递和约面回执尚未通过完整验收。网站改版时可能需要在原页面完成。本版本仅准备与登记，任何发送、投递、联系方式交换或约面均由本人在原平台操作。
 
 ## 第一次启动
 
@@ -15,6 +15,8 @@ cargo build --locked --release --manifest-path native_host/bridge/Cargo.toml
 cargo build --locked --manifest-path desktop/Cargo.toml
 Start-Process -FilePath .\desktop\target\debug\careermatrix.exe
 ```
+
+选择 10、20 或 50 个岗位后启动有限查找。每站每批最多核实 3 条详情，至少等待 150 秒后自动继续。需要本人验证时请在原平台处理。
 
 在完整工作台点「编辑」，先填意向、城市、关键词、真实经历摘要（可选保存本地），以及平台上已上传的简历名称。显示名、学校标签和文件名仅用于本地界面或核对。工作目录需可写。默认不启用巡检，启动时传 --start 可在资料齐全后运行。没有开机自启。
 
@@ -34,7 +36,7 @@ Start-Process -FilePath .\desktop\target\debug\careermatrix.exe
 ## 3.0 后台模式与诊断
 
 - `cm.exe start` / `cm.exe pause` 不会在冷启动时创建隐藏主窗口；主窗口关闭即销毁，托盘和巡检调度器独立运行。再从托盘打开时重建界面，不清除 WebView2 本机持久化登录资料。若本人仍打开了平台账户窗口，关闭它后才会释放对应渲染资源。
-- `cm.exe pause` 取消当前后台工代并关闭巡检 WebView；不会自动发送或投递，也不擅自关闭本人正在使用的可见账户窗口。`cm.exe shutdown` 退出桌面后台服务，不清除本地数据；正常退出主动清理心跳；异常退出时 status 校验实际PID、程序路径和心跳时效。
+- `cm.exe pause` 暂停后台任务并关闭巡检 WebView；不会自动发送或投递，也不擅自关闭本人正在使用的可见账户窗口。`cm.exe shutdown` 退出桌面后台服务，不清除本地数据；正常退出主动清理心跳；异常退出时 status 校验实际PID、程序路径和心跳时效。
 - `cm.exe status` 的 runtime 内包含 webview_count、main_open、account_windows、background_windows，可用于区分后台空闲与正在渲染。平台登录状态仅按可信页面证据识别，未知不是已登录。
 - 岗位先进行本地结构化匹配、地点与资格核验和候选排序去重；信息不足归入待核实。来信和匹配自动评估使用纯本地确定性规则；不调用模型进程。巡检访问间隔仍为 150 秒。真实平台改版和登录状态须本人核实。
 
@@ -49,7 +51,8 @@ Start-Process -FilePath .\desktop\target\debug\careermatrix.exe
 ```powershell
 cargo test --locked --manifest-path native_host/bridge/Cargo.toml
 cargo test --locked --manifest-path desktop/Cargo.toml
-node --test extension/tests/*.test.js scripts/conversation.test.js
+$tests = Get-ChildItem desktop/src/*.test.cjs,extension/tests/*.test.js,scripts/conversation.test.js
+node --test $tests.FullName
 ```
 
 第三方依赖保留原有许可证。本包不含第三方浏览器、Codex、招聘数据或用户资料。
@@ -66,13 +69,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\update_quick.p
 
 ## 极简工作台
 
-主导航为求职、消息和记录。右上角打开设置，管理平台、资料、导入和手动登记。求职目标旁的编辑入口可以调整附件跟进。平台选择保存在当前工作台，初次默认 BOSS 直聘。关闭主窗口会卸载界面，并保留托盘；如需停止运行中的任务，先点暂停。
+主导航为求职、消息和记录。右上角打开设置，管理平台、资料、导入和手动登记。平台选择保存在当前工作台，初次默认 BOSS 直聘。关闭主窗口会卸载界面，并保留托盘；如需停止运行中的任务，先点暂停。
 
 “已发现”包含历史搜索候选及本地岗位，按平台职位标识合并；“已打招呼”来自平台首次发送回执；“已投递”仅计入已核实附件发送成功的记录。未收到可核实的回执时不重复发送。点击各指标查看记录，面试和手动登记在记录页。回复数以已同步到本机的来信为准，平台未巡检时不能表示实时未读。
 
-启动 BOSS 巡检后，开启附件跟进且填写正确文件名时，每轮最多检查一个已确认首次联系的岗位。仅处理身份、岗位、会话和附件均核对通过的情况。遇到具体问题、联系方式或约面交给本人。开启 BOSS 自动首次招呼后，成都 AI 与开发实习会先核实已发现的岗位，再检查搜索结果。收件人和岗位去重，缺少发送回执时停止。平台与登录页可单独检测，状态附带检测时间。首次使用本地历史数据时可通过 python scripts/sync_quick_records.py 导入经核实的旧回执。仅本机保存索引与回执，分发包不包含这些文件。
-
-运行 python scripts/check_minimal.py 在开发机比较同尺寸界面。scripts/bench_quick.py 会重启工作台，只应在暂停且无未保存编辑时测量。测试期间不会启动真实巡检。
+匹配的职位提供本地开场白，可点击「核对并复制开场白」。复制不会改变联系或投递状态。请在原平台确认接收方、正文和附件，发送后核对平台回执。
 
 ### 内置浏览器
 

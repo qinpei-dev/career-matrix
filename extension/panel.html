@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CareerMatrix · 求职</title>
+<link rel="stylesheet" href="panel.css">
+<header><svg viewBox="0 0 36 36" width="33" height="33" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#163d35"/><path d="M10 24V12l8 8 8-8v12" fill="none" stroke="#bcf78a" stroke-linejoin="round" stroke-linecap="round" stroke-width="3"/></svg><b>CareerMatrix</b><button id="legacy">岗位分析 ↗</button></header>
+<main>
+<section id="hero">
+<div class="row"><span class="state" id="state">已暂停</span><span id="clock">每 150 秒</span></div>
+<h1>实习求职</h1>
+<p id="note">BOSS 直聘 · 实习僧</p>
+<button id="toggle">开始巡检</button>
+</section>
+<div class="row status"><span id="engine">正在检查本机连接器…</span><button id="check">重新检测</button></div>
+<nav><button id="jobs">岗位 <span>0</span></button><button id="chats">消息 <span>0</span></button></nav>
+<div id="feedback" role="status" hidden></div>
+<button id="manual">＋ 分析当前岗位</button>
+<div id="review" hidden class="card"></div>
+<div id="receipts"></div>
+<div id="list"></div>
+<footer>草稿默认保存在本机。岗位匹配与来信分类采用本地规则，不将来信交给外部模型。首次联系、回复、简历发送和投递均须在原招聘页本人核对并发送。面板不代发。</footer>
+</main>
+
+<script src="panel.js"></script>
+</html>

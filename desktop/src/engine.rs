@@ -1000,13 +1000,15 @@ pub fn ipc_scan(app:&AppHandle,id:i64,args:&Value,epoch:u64)->R<Value>{
     if !prior["search_config"].is_null()&&prior["search_config"]!=config{return Err("search criteria changed; create a new task".into())}
     let limit=args["limit"].as_u64().unwrap_or(1).min(500) as usize;
     let num=|k:&str|prior[k].as_u64().unwrap_or(0) as usize;
+    let mut batches=num("batches");
     let mut listed=num("listed");let mut checked=num("checked");let mut inserted=num("inserted");
     let mut review=num("review");let mut closed=num("closed");let mut skipped=num("skipped");
     let mut states=json!({});let mut feed_ids:Vec<i64>=prior["feed_ids"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
     let mut seen:std::collections::HashSet<String>=prior["seen_urls"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
     let mut pending=if prior["pending"].is_object(){prior["pending"].clone()}else{json!({})};
     let gates=app.state::<PageOperations>();let _gate=enter_platform(app,&gates)?;
-    macro_rules! checkpoint{()=>{crate::local_ipc::progress(id,&json!({"listed":listed,"checked":checked,"inserted":inserted,"review":review,"closed":closed,"skipped":skipped,"sent":0,"feed_ids":feed_ids,"seen_urls":seen,"pending":pending,"search_config":config,"sites":states}));}}
+    macro_rules! checkpoint{()=>{crate::local_ipc::progress(id,&json!({"batches":batches,"listed":listed,"checked":checked,"inserted":inserted,"review":review,"closed":closed,"skipped":skipped,"sent":0,"feed_ids":feed_ids,"seen_urls":seen,"pending":pending,"search_config":config,"sites":states}));}}
+    batches+=1;
     for i in 0..2 {
         let site=SITES[i];
         if checked>=limit||!(args["site"]=="all"||args["site"]==site){continue}
@@ -1016,7 +1018,15 @@ pub fn ipc_scan(app:&AppHandle,id:i64,args:&Value,epoch:u64)->R<Value>{
         if let Some(state)=account_open_state(app,i){states[site]=json!(state);continue}
         let mut cursor=pending[site].clone();
         if cursor["exhausted"]==true{states[site]=json!("exhausted");continue}
-        let Some(mut lease)=store::acquire(site) else{states[site]=json!("rate_limited");continue};
+        let Some(mut lease)=store::acquire(site) else{
+            // Only a known local lease may defer work. Unknown DB failures and
+            // limits reported by a platform must stop the task.
+            let at=store::now();
+            let cooling=store::open().ok().and_then(|db|db.query_row(
+                "SELECT until FROM leases WHERE site=?",[site],|r|r.get::<_,u64>(0)).ok())
+                .is_some_and(|until|until>at && until<=at+150);
+            states[site]=json!(if cooling {"local_cooldown"}else{"rate_limited"});continue
+        };
         let _cleanup=BackgroundPage(app,i,"scout",epoch);
         let mut urls:Vec<String>=cursor["urls"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
         let mut state="batch_limit";
@@ -1087,7 +1097,7 @@ pub fn ipc_scan(app:&AppHandle,id:i64,args:&Value,epoch:u64)->R<Value>{
     }
     ensure_active(app,epoch)?;checkpoint!();
     let exhausted=(0..2).filter(|i|args["site"]=="all"||args["site"]==SITES[*i]).all(|i|pending[SITES[i]]["exhausted"]==true);
-    Ok(json!({"listed":listed,"checked":checked,"inserted":inserted,"review":review,"closed":closed,"skipped":skipped,"sites":states,"feed_ids":feed_ids,"sent":0,"requested_limit":limit,"remaining":limit.saturating_sub(checked),"limit_reached":checked>=limit,"outcome":if checked>=limit{"limit_reached"}else if exhausted{"exhausted"}else{"partial"}}))
+    Ok(json!({"batches":batches,"listed":listed,"checked":checked,"inserted":inserted,"review":review,"closed":closed,"skipped":skipped,"sites":states,"feed_ids":feed_ids,"sent":0,"requested_limit":limit,"remaining":limit.saturating_sub(checked),"limit_reached":checked>=limit,"outcome":if checked>=limit{"limit_reached"}else if exhausted{"exhausted"}else{"partial"}}))
 }
 pub fn ipc_login(app:&AppHandle,args:&Value,epoch:u64)->R<Value>{
     let mut out=json!({"sent":0});

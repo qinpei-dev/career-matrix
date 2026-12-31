@@ -816,37 +816,55 @@ async function syncCandidateProfile() {
   }
 }
 
-// Open the chat for the job on screen and put the greeting in the chat box.
-// The user reviews it and presses send; nothing is sent from here.
+// A platform greeting may be sent by the first click. Never fill an unrelated chat.
 async function oneClickGreet() {
   const text = greetingTextarea.value.trim();
+  const job = currentListing;
   if (!text || !extensionStorage) return;
+  if (!job?.company || !job.source_url) {
+    showStatus("请先读取完整的岗位详情", "warning");
+    return;
+  }
   oneClickGreetButton.disabled = true;
   try {
-    await navigator.clipboard.writeText(text).catch(() => {});
-    await extensionStorage.set({ pendingGreeting: { text, createdAt: Date.now() } });
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const [{ result } = {}] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: openBossChat,
+    const [{ result: live } = {}] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id }, func: extractBossJob,
     });
-    if (!result?.ok) {
-      await extensionStorage.remove("pendingGreeting");
-      showStatus("没找到“立即沟通”按钮，文案已复制，请手动打开聊天后按 Ctrl+V", "warning");
+    if (live?.source_url !== job.source_url || live.company !== job.company ||
+        live.title !== job.title || live.truncated || tab.url?.split(/[?#]/)[0] !== job.source_url) {
+      showStatus("请在该岗位的独立详情页重新读取并核对", "warning");
       return;
     }
-    if (result.clicked === "立即沟通") {
-      await wait(1500);
-      await chrome.scripting
-        .executeScript({ target: { tabId: tab.id }, func: clickContinueChat })
-        .catch(() => {});
-    }
-    showStatus("正在打开聊天并填入文案，请检查后自己按发送（文案也已复制，可 Ctrl+V）", "success");
-  } catch (error) {
-    console.error("One-click greeting failed:", error);
-    showStatus("一键打招呼失败，文案已复制，可手动打开聊天后按 Ctrl+V", "error");
+    const dialog = document.createElement("dialog");
+    const summary = document.createElement("p");
+    summary.style.whiteSpace = "pre-wrap";
+    summary.textContent = [job.company, job.title,
+      "平台可能直接发送默认招呼。以下文案仅复制，请核对聊天记录再粘贴。", text].join("\n");
+    const cancel = document.createElement("button");
+    cancel.textContent = "取消";
+    cancel.onclick = () => dialog.close();
+    const proceed = document.createElement("button");
+    proceed.textContent = "确认打开沟通";
+    proceed.onclick = () => dialog.close("open");
+    dialog.append(summary, cancel, proceed);
+    document.body.append(dialog);
+    const allowed = await new Promise((resolve) => {
+      dialog.onclose = () => resolve(dialog.returnValue === "open");
+      dialog.showModal();
+    });
+    dialog.remove();
+    if (!allowed || currentListing !== job || greetingTextarea.value.trim() !== text) return;
+    await navigator.clipboard.writeText(text);
+    const [{ result } = {}] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id }, func: openBossChat, args: [job.source_url],
+    });
+    if (result) showStatus("已点击沟通，请先核对是否已发送默认招呼", "success");
+    else showStatus("未点击，请检查岗位或已有会话", "warning");
+  } catch {
+    showStatus("操作结果未知，请检查聊天记录，勿重复点击", "error");
   } finally {
-    showGreeting();
+    oneClickGreetButton.disabled = !greetingTextarea.value.trim() || !onListingSite;
   }
 }
 

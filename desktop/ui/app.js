@@ -141,7 +141,15 @@ function render(){
         await refresh();toast(ref+' 已保存在本机，未发送');
       }catch(e){toast(String(e))}
     }));
-    actions.append(btn('复制草稿',async()=>{try{await navigator.clipboard.writeText(txt.value);toast('已复制，请核对收件人再发送')}catch{txt.select();document.execCommand('copy')}}))
+    actions.append(btn(item.kind==='job'?'核对并复制开场白':'复制草稿',async()=>{
+      const body=txt.value.trim();
+      if(!body)return toast('请先填写草稿。');
+      if(item.kind==='job'&&!window.confirm([item.company,item.title,body,'仅复制至剪贴板。请在原平台核对招聘人后本人发送。'].filter(Boolean).join('\n\n')))return;
+      let copied=false;
+      try{await navigator.clipboard.writeText(body);copied=true}
+      catch{txt.select();copied=document.execCommand('copy')}
+      toast(copied?'已复制，尚未发送':'未能复制，请手动复制选中文本');
+    }))
   }
   if(item.partial&&data.source==='desktop')actions.append(btn('重新核实岗位',async()=>{if(await command('recheck',item.id))toast('已更新核实结果')}));
   if($('aiDesk').hidden&&data.source==='desktop'&&item.kind==='chat')actions.append(btn('手动登记面试',()=>review(item.url.startsWith(urls[0])?'boss':'sxs','meeting')));

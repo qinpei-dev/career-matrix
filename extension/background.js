@@ -1,17 +1,14 @@
-// Clicking the toolbar icon (or Alt+J) toggles a draggable floating window on
-// the current page. Unlike a popup it stays open while the user clicks the page.
+// Alt+J opens the native browser sidebar or a standalone extension panel.
 chrome.action.onClicked.addListener(async (tab) => {
   if (!tab.id) return;
-  try {
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["floating.js"] });
-    await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: () => window.__careerMatrixFloating.toggle(),
-    });
-  } catch {
-    // Browser pages (edge://, the add-ons store) cannot host the window.
-    chrome.action.setBadgeText({ tabId: tab.id, text: "×" });
+  if (chrome.sidePanel?.open) {
+    try {
+      await chrome.sidePanel.open({windowId:tab.windowId});
+      return;
+    } catch { /* Use the legacy floating panel on unsupported browsers. */ }
   }
+  // Browsers without a native sidebar can use the same controller in a popup window.
+  await chrome.windows.create({url:chrome.runtime.getURL("panel.html"),type:"popup",width:430,height:770});
 });
 
 const NATIVE_HOST_NAME = "com.ai_job_copilot.service_control";
@@ -140,3 +137,5 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   captureBossJob(message.job).then(sendResponse);
   return true;
 });
+
+importScripts("boss.js", "conversation.js", "platforms.js", "scout.js");

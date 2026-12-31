@@ -624,11 +624,7 @@ pub fn evaluate(job: &Value, profile: &Value) -> Value {
             missing.push("标题未明确体现目标方向，正文关联须人工确认".into());
         }
     }
-    if s(profile, "target").contains("实习")
-        && ["正式岗", "全职", "社会招聘", "社招"]
-            .iter()
-            .any(|x| title.contains(x))
-        && !title.contains("实习")
+    if non_internship(&title, profile)
     {
         return result(
             "rejected",
@@ -689,6 +685,13 @@ pub fn draft_text(text: &str, profile: &Value) -> Value {
 
 /// Stable ranking of public cards; eliminate URL variants and clear explicit
 /// location conflicts. Keep unknown titles/details for later verification.
+fn non_internship(title: &str, profile: &Value) -> bool {
+    s(profile, "target").contains("实习")
+        && ["正式岗", "全职", "社会招聘", "社招"].iter().any(|x| title.contains(x))
+        && !title.contains("实习")
+        && !token_hit(title, "intern")
+}
+
 pub fn rank_cards(cards: &[Value], profile: &Value) -> Vec<Value> {
     let terms = keyword_terms(profile);
     let wanted = s(profile, "city");
@@ -711,10 +714,10 @@ pub fn rank_cards(cards: &[Value], profile: &Value) -> Vec<Value> {
             continue;
         }
         let title = norm(s(card, "title"));
-        if role_conflict(&title, profile) {
+        if role_conflict(&title, profile) || non_internship(&title, profile) {
             continue;
         }
-        let mut score = 0;
+        let mut score = if s(profile,"target").contains("实习") && token_hit(&title,"intern") { 15 } else { 0 };
         for term in &terms {
             if term_hit(&title, term) {
                 score += if specific(term) { 50 } else { 4 };
@@ -744,6 +747,15 @@ pub fn rank_cards(cards: &[Value], profile: &Value) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn internship_cards_preserve_mixed_roles_and_drop_full_time() {
+        let p=json!({"target":"AI Agent 开发实习","keywords":"Agent","city":"成都"});
+        let cards=["Agent 开发","Agent 全职","Agent 社招","Agent 实习可转全职","Agent 销售","Agent Intern"];
+        let rows=cards.iter().map(|t|json!({"title":t,"url":t})).collect::<Vec<_>>();
+        let ranked=rank_cards(&rows,&p);
+        assert_eq!(ranked.iter().map(|x|s(x,"title")).collect::<Vec<_>>(),[cards[3],cards[5],cards[0]]);
+    }
+
     fn profile() -> Value {
         json!({"city":"成都","target":"AI 研发实习","keywords":"AI Agent，Python 后端","education":"本科 2027届","facts":"参与过软件项目"})
     }
