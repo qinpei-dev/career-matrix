@@ -98,7 +98,7 @@ fn platform_view_conflict(labels:impl IntoIterator<Item=impl AsRef<str>>,wanted:
         label!=wanted && (label.ends_with("-account")||background_epoch(label).is_some())
     })
 }
-fn enter_platform<'a>(app:&AppHandle,gates:&'a PageOperations)->R<std::sync::MutexGuard<'a,()>>{
+pub(crate) fn enter_platform<'a>(app:&AppHandle,gates:&'a PageOperations)->R<std::sync::MutexGuard<'a,()>>{
     let guard=gates.enter()?;
     // If asynchronous destruction previously failed, do not reuse a
     // stale same-epoch label under a new batch or accidentally overlap it.

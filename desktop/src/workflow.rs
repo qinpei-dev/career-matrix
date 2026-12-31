@@ -9,6 +9,9 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 
 const ACTION: &str = include_str!("../../extension/action.js");
 fn inspect(w: &WebviewWindow, opts: &Value) -> R<Value> {
+    evaluate(w,format!("(()=>{{{ACTION}\nreturn cmAction({opts});}})()"))
+}
+fn evaluate(w: &WebviewWindow, script: String) -> R<Value> {
     if !w.is_visible().unwrap_or(false) {
         return Err("请先打开平台并选中要处理的会话或投递弹窗".into());
     }
@@ -19,7 +22,6 @@ fn inspect(w: &WebviewWindow, opts: &Value) -> R<Value> {
     ) {
         return Err("请检查登录和网站地址".into());
     }
-    let script = format!("(()=>{{{ACTION}\nreturn cmAction({opts});}})()");
     let (tx, rx) = mpsc::channel();
     w.eval_with_callback(script, move |result| {
         let _ = tx.send(result);
@@ -51,6 +53,8 @@ fn prepare(w: &WebviewWindow, kind: &str) -> R<Value> {
     }
     Ok(value)
 }
+include!("chat_draft.rs");
+
 #[tauri::command]
 pub async fn workflow(
     window: WebviewWindow,
@@ -102,7 +106,7 @@ fn dispatch(app: AppHandle, op: String, payload: Value, epoch:u64) -> R<Value> {
     if op=="confirm" {
         return Err("此版本只登记待本人执行；请在原平台亲自发送或投递".into());
     }
-    if !matches!(op.as_str(),"inspect"|"prepare_manual"){return Err("操作无效".into());}
+    if !matches!(op.as_str(),"inspect"|"prepare_manual"|"chat_preview"|"place_draft"){return Err("操作无效".into());}
     let state = app.state::<Shared>();
     if state.lock().unwrap().source != "desktop" {
         return Err("当前操作需要切换到内置浏览器。其他入口请在原平台核对后发送。".into());
@@ -115,6 +119,9 @@ fn dispatch(app: AppHandle, op: String, payload: Value, epoch:u64) -> R<Value> {
         .get_webview_window(&format!("{site}-account"))
         .ok_or("请先在工作台打开对应平台并选择会话或投递弹窗")?;
     let kind = payload["kind"].as_str().ok_or("无效类型")?;
+    if matches!(op.as_str(),"chat_preview"|"place_draft") {
+        return chat_draft(&app,&w,&op,&payload,epoch);
+    }
     let current = prepare(&w, kind)?;
     if op == "inspect" {
         return Ok(current);

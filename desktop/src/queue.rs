@@ -120,12 +120,20 @@ fn classify_feed(payload: &Value, done: bool) -> (&'static str, &'static str, &'
     (kind, status, intent)
 }
 
+#[cfg(test)]
+#[test]
+fn greeting_tracks_manual_receipt() {
+    assert_eq!(action_status("greeting","prepared"),"manual_ready");
+    assert_eq!(action_status("greeting","sent"),"processed");
+    assert_eq!(action_status("greeting","unsent"),"verify");
+}
+
 fn action_status(action: &str, state: &str) -> &'static str {
     match (action, state) {
         (_, "pending") => "receipt_unconfirmed",
-        ("reply" | "apply" | "meeting", "prepared") => "manual_ready",
+        ("reply" | "greeting" | "apply" | "meeting", "prepared") => "manual_ready",
         ("meeting", "sent") => "meeting_unconfirmed",
-        ("reply" | "apply", "sent") | ("meeting", "confirmed" | "cancelled") => "processed",
+        ("reply" | "greeting" | "apply", "sent") | ("meeting", "confirmed" | "cancelled") => "processed",
         // 'unsent' records and unfamiliar states are not permission to retry.
         _ => "verify",
     }
@@ -154,7 +162,7 @@ pub fn snapshot(db: &Connection) -> rusqlite::Result<Value> {
             let action: String = r.get(6)?;
             let state: String = r.get(7)?;
             let kind = match action.as_str() {
-                "reply" | "apply" | "meeting" => action.as_str(),
+                "reply" | "greeting" | "apply" | "meeting" => action.as_str(),
                 _ => "unknown",
             };
             let status = action_status(kind, &state);

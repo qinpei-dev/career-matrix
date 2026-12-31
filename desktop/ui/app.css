@@ -50,6 +50,9 @@ dialog::backdrop{background:#0b28245e}dialog p,dialog select,#result{margin:13px
 aside{overflow:auto}.user{color:white;text-align:left;border-radius:0;margin-top:10px;padding:12px 4px}.user:hover{background:#20453d}.user small,.user span{overflow-wrap:anywhere}.user b{flex-shrink:0}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 #setup,#review{width:min(560px,94vw);max-height:90vh}
+#review .row.end{flex-wrap:wrap}
+#review #monitorBox:not([hidden]){display:flex;align-items:center;gap:8px}
+#monitorChat{width:auto}
 dialog label{display:block;color:#36554a;font-size:13px;margin-bottom:12px}
 dialog label input,dialog label select,dialog label textarea{display:block;width:100%;margin:5px 0;font-size:14px}
 dialog [hidden]{display:none}.warn{color:#98531f;font-size:13px;margin:10px 0}

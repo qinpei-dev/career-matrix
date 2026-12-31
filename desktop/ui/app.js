@@ -151,6 +151,12 @@ function render(){
       toast(copied?'已复制，尚未发送':'未能复制，请手动复制选中文本');
     }))
   }
+  if(!item.done&&data.source==='desktop'&&['job','chat'].includes(item.kind)){
+    actions.append(btn(item.kind==='job'?'读取当前招呼窗口':'回复当前会话',()=>{
+      review(item.url?.startsWith(urls[0])?'boss':'sxs',item.kind==='job'?'greeting':'reply');
+      $('read').click();
+    }));
+  }
   if(item.partial&&data.source==='desktop')actions.append(btn('重新核实岗位',async()=>{if(await command('recheck',item.id))toast('已更新核实结果')}));
   if($('aiDesk').hidden&&data.source==='desktop'&&item.kind==='chat')actions.append(btn('手动登记面试',()=>review(item.url.startsWith(urls[0])?'boss':'sxs','meeting')));
   actions.append(btn('打开原页 ↗',()=>command('open',item.url)));details.append(actions);
@@ -228,10 +234,42 @@ $('prefs').onsubmit=async e=>{
  catch(err){warn('setup',String(err))}
  finally{submit.disabled=false}
 };
-let expected=null,revision=0;
+let expected=null,revision=0,editedReply=false,readingChat=false;
+$('reply').addEventListener('input',()=>{editedReply=true;$('monitorChat').checked=false});
+async function checkIncoming(){
+  if(readingChat||document.hidden||!$('review').open||!$('monitorChat').checked||editedReply||
+    $('operation').value!=='reply'||!expected||$('read').disabled)return;
+  const rev=revision,old=expected;
+  readingChat=true;
+  try{
+    const preview=await workflow('chat_preview',{site:old.site,kind:'reply'});
+    if(rev!==revision||editedReply||!$('monitorChat').checked||old!==expected||$('read').disabled)return;
+    const next=preview.expected;
+    if(['site','account','thread','url','name','company','title','documentTime'].some(k=>old[k]!==next[k])){
+      clearAction();warn('review','已切换会话，自动拟稿已暂停。请重新读取。');return;
+    }
+    if(['incoming','last','count'].some(k=>old[k]!==next[k])){
+      expected=next;
+      showContext(next);
+      $('reply').value=preview.draft;
+      warn('review',preview.draft?'已按最新来信更新草稿，请重新核对。':'最新来信需要本人回复。');
+    }
+  }catch(err){
+    if(rev===revision&&!editedReply&&$('monitorChat').checked&&!$('read').disabled){
+      clearAction();warn('review',String(err));
+    }
+  }finally{readingChat=false}
+}
+setInterval(checkIncoming,10000);
 const stamp=slot=>new Date((slot+28800)*1000).toISOString().slice(0,16).replace('T',' ');
+function showContext(x){
+  $('context').textContent=['第 3 步 · 请核对以下实际页面信息',x.account&&'当前账号：'+x.account,x.company&&'公司：'+x.company,x.name&&'收件人：'+x.name,x.title&&'岗位：'+x.title,x.incoming&&'来信：'+x.incoming,x.resume&&'平台简历名称：'+x.resume].filter(Boolean).join('\n');
+}
 function clearAction(){
-  revision++;expected=null;$('approve').disabled=true;
+  revision++;expected=null;editedReply=false;
+  $('monitorBox').hidden=true;$('monitorChat').checked=false;
+  $('placeDraft').disabled=$('placeDraft').hidden=true;
+  $('approve').hidden=false;$('approve').disabled=true;
   $('context').textContent='第 1 步 · 在平台本人选择目标会话或正确的简历确认弹窗。第 2 步 · 读取当前页面，核对收件人和内容后再确认。此窗口不会根据工作队列自动绑定任何人。';
   $('messageBox').hidden=$('timeBox').hidden=$('copyManual').hidden=true;$('copyManual').disabled=true;
   $('reply').value='';$('slot').value='';warn('review');
@@ -239,7 +277,7 @@ function clearAction(){
 function review(site='boss',kind='apply'){
  $('platform').value=site;$('operation').value=kind;clearAction();$('review').showModal();
 }
-$('act').onclick=()=>review();
+$('act').onclick=()=>review($('scope').value==='sxs'?'sxs':'boss','reply');
 $('platform').onchange=$('operation').onchange=clearAction;
 $('review').onclose=clearAction;
 $('read').onclick=async()=>{
@@ -247,21 +285,40 @@ $('read').onclick=async()=>{
  const site=$('platform').value,kind=$('operation').value;
  $('read').disabled=true;
  try{
-  const x=await workflow('inspect',{site,kind});
+  const chat=['greeting','reply'].includes(kind);
+  const preview=await workflow(chat?'chat_preview':'inspect',{site,kind});
+  const x=chat?preview.expected:preview;
   if(rev!==revision)return;
   expected=x;
-  $('context').textContent=['第 3 步 · 请核对以下实际页面信息',x.company&&'公司：'+x.company,x.name&&'收件人：'+x.name,x.title&&'岗位：'+x.title,x.incoming&&'来信：'+x.incoming,x.resume&&'平台简历名称：'+x.resume].filter(Boolean).join('\n');
+  showContext(x);
   $('timeBox').hidden=kind!=='meeting';$('messageBox').hidden=kind==='apply';
   $('approve').textContent=kind==='apply'?'登记待本人投递':'登记待本人发送';
   $('copyManual').hidden=kind==='apply';$('copyManual').disabled=kind==='apply'||kind==='meeting';
-  if(kind==='reply'){
-   const body=await invoke('universal',{kind:'reply',text:x.incoming.replace(/\d{7,}|[\w.+-]+@[\w.-]+|https?:\/\/\S+/gi,'[已隐藏]')});
-   if(rev!==revision)return;
-   $('reply').value=body;
+  if(chat){
+    $('reply').value=preview.draft;
+    $('monitorBox').hidden=kind!=='reply';
+    $('placeDraft').disabled=$('placeDraft').hidden=false;
+    $('approve').hidden=true;
+    if(!preview.draft)warn('review','这条来信需要本人补充信息，请核对后填写。');
   }
-  $('approve').disabled=kind==='meeting';
+  $('approve').disabled=chat||kind==='meeting';
  }catch(err){if(rev===revision)warn('review',String(err))}
  finally{$('read').disabled=false}
+};
+$('placeDraft').onclick=async event=>{
+ if(!event.isTrusted||!expected||$('placeDraft').disabled)return;
+ const kind=$('operation').value,site=$('platform').value,body=$('reply').value.trim();
+ if(!body)return warn('review','请先填写正文');
+ const rev=revision;
+ $('monitorChat').checked=false;
+ $('placeDraft').disabled=$('read').disabled=true;
+ try{
+   const result=await workflow('place_draft',{site,kind,body,expected,confirmed:true});
+   if(rev===revision)$('review').close();
+   await refresh();go('progress');
+   toast(result.placed?'草稿已填入，请在原平台核对后点发送。':'未确认填入，已保存草稿。请检查平台输入框，勿重复操作。');
+ }catch(err){if(rev===revision)warn('review',String(err))}
+ finally{if(rev===revision)expected=null;$('read').disabled=false}
 };
 $('slot').onchange=()=>{
  const t=$('slot').value.replace('T',' ');
@@ -293,9 +350,9 @@ function renderHistory(list,q){
    if(![x.company,x.name,x.title,row.body].join(' ').toLowerCase().includes(q))continue;
    const box=el('article','','card'),line=el('div','','row'),actions=el('div','','acts');box.dataset.recordSource='contact_action';box.dataset.recordId=String(row.id);box.tabIndex=-1;
    let label=row.state==='sent'&&row.kind==='meeting'?'本人登记已提议（待对方确认，未自动核实）':labels[row.state];
-   line.append(el('b',label),el('small',row.kind==='apply'?'投递简历':row.kind==='meeting'?'约面':'回复'),el('time',when(row.created)));
+   line.append(el('b',label),el('small',row.kind==='apply'?'投递简历':row.kind==='meeting'?'约面':row.kind==='greeting'?'首次招呼':'回复'),el('time',when(row.created)));
    box.append(line,el('h3',[x.company,x.name,x.title].filter(Boolean).join(' · ')),el('p',row.body||x.resume));
-   if(row.state==='prepared')box.append(el('p','工作台只登记了准备内容，尚未外发。请在原平台核对本人执行；不再执行时可登记未发出。','receiptWarning'));
+   if(row.state==='prepared')box.append(el('p','请核对原平台的输入框与会话记录。只有本人确认平台已发送后，再登记回执。','receiptWarning'));
    if(row.state==='pending')box.append(el('p','已尝试一次。请先到原平台查核真实回执；不要重复提交。','receiptWarning'));
    if(row.kind==='meeting'&&row.state==='sent')box.append(el('p','预约提议不等于已约定；只有对方明确同意后才登记确认。','receiptWarning'));
    if(row.slot)box.append(el('p','北京时间 '+stamp(row.slot)+' 至 '+stamp(row.slot+3600)));

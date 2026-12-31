@@ -41,9 +41,10 @@ fn register_state(db:&mut Connection,event:&Value,at:u64,initial:&str)->Result<i
         if who["resume"].as_str().unwrap_or("").is_empty() || slot != 0 || !body.is_empty() {
             return Err("简历未选定".into());
         }
-    } else if !matches!(kind, "reply" | "meeting")
+    } else if !matches!(kind, "reply" | "meeting" | "greeting")
         || name.is_empty()
-        || incoming.is_empty()
+        || (kind == "greeting") != incoming.is_empty()
+        || (kind == "greeting" && initial != "prepared")
         || body.is_empty()
         || body.chars().count() > 240
     {
@@ -62,7 +63,7 @@ fn register_state(db:&mut Connection,event:&Value,at:u64,initial:&str)->Result<i
         json!([company, name])
     }
     .to_string();
-    let trigger = if kind == "apply" { "apply" } else { incoming };
+    let trigger = if kind == "apply" { "apply" } else if kind=="greeting" { "first_greeting" } else { incoming };
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| "队列正忙")?;
@@ -75,6 +76,9 @@ fn register_state(db:&mut Connection,event:&Value,at:u64,initial:&str)->Result<i
         &[&at],
     )? {
         return Err("距离上次操作不足 150 秒".into());
+    }
+    if kind=="greeting" && exists("SELECT EXISTS(SELECT 1 FROM contact_actions WHERE recipient=?1)",&[&recipient])? {
+        return Err("已有沟通记录，不能再次准备首次招呼".into());
     }
     if exists("SELECT EXISTS(SELECT 1 FROM contact_actions WHERE recipient=?1 AND (trigger_key=?2 OR state IN ('pending','prepared')))",&[&recipient,&trigger])?{return Err("已处理过这条来信、已向公司投递或上次回执待核实".into())}
     if exists(
@@ -129,6 +133,23 @@ mod tests {
     use super::*;
     fn event(who: &str, slot: u64) -> Value {
         json!({"kind":"meeting","expected":{"url":"https://www.zhipin.com/web/geek/chat","name":"HR","company":who,"title":"engineer","incoming":"何时方便"},"body":"时间可行吗","slot":slot})
+    }
+    #[test]
+    fn first_greeting_requires_empty_history_and_never_records_delivery() {
+        let mut db=Connection::open_in_memory().unwrap();
+        init(&db).unwrap();
+        let mut v=event("Example",0);
+        v["kind"]=json!("greeting");
+        assert!(prepare_fixture(&mut db,&v).is_err());
+        v["expected"]["incoming"]=json!("");
+        assert!(register(&mut db,&v,500).is_err());
+        let id=prepare_fixture(&mut db,&v).unwrap();
+        assert_eq!(history(&db).unwrap()[0]["sent"],false);
+        receipt(&db,id,"sent").unwrap();
+        assert!(register_state(&mut db,&v,800,"prepared").is_err());
+    }
+    fn prepare_fixture(db:&mut Connection,v:&Value)->Result<i64,String>{
+        register_state(db,v,500,"prepared")
     }
     #[test]
     fn duplicates_conflicts_and_receipts() {
