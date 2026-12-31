@@ -148,77 +148,19 @@ if (
     notifyChange(job);
     report(job).catch(() => {});
   }, 700);
-
-  // One-click greeting, second half: the floating window stored the text and
-  // opened the chat. Put it into the chat box and stop; the user presses send.
-  const fillPendingGreeting = async () => {
-    const { pendingGreeting } = await chrome.storage.local.get({ pendingGreeting: null });
-    if (!pendingGreeting) return;
-    if (Date.now() - pendingGreeting.createdAt > 60_000) {
-      chrome.storage.local.remove("pendingGreeting");
-      return;
-    }
-    const input = findChatInput();
-    if (!input) return;
-    chrome.storage.local.remove("pendingGreeting");
-    fillChatInput(input, pendingGreeting.text);
-  };
-  setInterval(() => fillPendingGreeting().catch(() => {}), 800);
 }
 
-function findChatInput(doc = document) {
-  const selectors = [
-    "#chat-input",
-    ".chat-input[contenteditable='true']",
-    ".chat-input textarea",
-    ".chat-editor [contenteditable='true']",
-    ".chat-conversation [contenteditable='true']",
-    ".chat-conversation textarea",
-  ];
-  for (const selector of selectors) {
-    const element = doc.querySelector(selector);
-    if (element) return element;
-  }
-  return null;
-}
-
-// Insert text the way typing would, so the site's own editor notices it.
-// Never presses Enter or clicks send.
-function fillChatInput(input, text) {
-  input.focus();
-  if ("value" in input && input.tagName === "TEXTAREA") {
-    input.value = text;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    return;
-  }
-  const selection = window.getSelection();
-  selection.selectAllChildren(input);
-  selection.collapseToEnd();
-  if (!document.execCommand("insertText", false, text)) {
-    input.textContent = text;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-}
-
-// One-click greeting, first half: injected by the floating window into the
-// job page. Clicks the site's own chat button that the user would click.
-function openBossChat(doc = document) {
-  const isButton = (element) =>
-    ["立即沟通", "继续沟通"].includes(element.textContent.trim()) &&
-    element.offsetParent !== null;
-  const scope = doc.querySelector(".job-detail-box, .job-banner, .job-detail") || doc;
-  const button = [...scope.querySelectorAll("a, button, .btn")].find(isButton);
-  if (!button) return { ok: false, reason: "no_button" };
-  const text = button.textContent.trim();
-  button.click();
-  return { ok: true, clicked: text };
-}
-
-// After "立即沟通" the site may show a dialog; follow its "继续沟通" link to the chat.
-function clickContinueChat(doc = document) {
-  const button = [...doc.querySelectorAll("a, button, .btn")].find(
-    (element) => element.textContent.trim() === "继续沟通" && element.offsetParent !== null,
+// Only act on the exact standalone detail page shown in the confirmation.
+function openBossChat(expectedUrl, doc = document, location = window.location) {
+  if (location.origin !== "https://www.zhipin.com" ||
+      location.origin + location.pathname !== expectedUrl ||
+      !/^\/job_detail\/[\w~-]+\.html$/.test(location.pathname)) return false;
+  const banner = doc.querySelector(".job-banner");
+  if (!banner) return false;
+  const buttons = [...banner.querySelectorAll("a, button, .btn")].filter(
+    (element) => element.textContent.trim() === "立即沟通" && element.offsetParent !== null,
   );
-  button?.click();
-  return Boolean(button);
+  if (buttons.length !== 1) return false;
+  buttons[0].click();
+  return true;
 }

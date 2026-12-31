@@ -1,0 +1,58 @@
+const {test}=require("node:test");
+const fs=require("node:fs");
+const vm=require("node:vm");
+const assert=require("node:assert/strict");
+const src=fs.readFileSync("extension/action.js","utf8");
+function fixtures(chat=false) {
+ let clicks=0;
+ const elem=innerText=>({innerText,getClientRects:()=>[1],getAttribute:()=>null,querySelectorAll:()=>[]});
+ const doc={body:elem(""),title:"AI 开发实习招聘-测试公司实习生招聘-实习僧"};
+ const modal=elem("测试公司 AI 开发"),file=elem("resume.pdf"),submit=elem("确认投递");
+ submit.click=()=>clicks++;
+ modal.querySelectorAll=s=>s.includes("resume-item")?[file]:[submit];
+ doc.querySelectorAll=s=>s.includes("dialog")?[modal]:[];
+ const box=elem("chat"),row=elem("current"),head=elem("测试公司 王老师"),last=elem("message");
+ const name=elem("王老师"),company=elem("测试公司"),input=elem(""),incoming=elem("下周什么时候方便面试？"),send=elem("发送");
+ input.tagName="TEXTAREA";input.dispatchEvent=()=>{};
+ send.click=()=>clicks++;
+ last.matches=s=>s.includes("friend");last.querySelectorAll=()=>[incoming];
+ row.querySelectorAll=s=>s.includes(".name")?[name]:[company];
+ box.querySelectorAll=s=>s.includes("title")?[head]:s.includes("message-item")?[last]:s.includes("input")?[input]:[send];
+ if(chat)doc.querySelectorAll=s=>s.includes("user-list")?[row]:[box];
+ const ctx=vm.createContext({Event,location:new URL(chat?"https://www.zhipin.com/web/geek/chat":"https://www.shixiseng.com/intern/inn_123"),document:doc});
+ vm.runInContext(src,ctx);
+ return {read:ctx.cmAction,clicks:()=>clicks,file,doc,incoming,input};
+}
+test("resume preview cannot trigger submission even with forged confirmation",()=>{
+ const {read,file,clicks,doc}=fixtures();
+ const expected=read({kind:"apply"});
+ assert.equal(expected.resume,"resume.pdf");
+ assert.equal(clicks(),0);
+ const cmd={kind:"apply",expected,confirmed:true};
+ file.innerText="other.pdf";
+ assert.equal(read(cmd),false);
+ file.innerText=expected.resume;
+ assert.equal(read(cmd),false);
+ assert.equal(read({kind:"apply",expected,send:true}),false);
+ doc.body.innerText="安全验证";
+ assert.equal(read({kind:"apply"}),null);
+ assert.equal(clicks(),0);
+});
+test("reply review is read-only, all fill and send options fail closed",()=>{
+ const {read,incoming,input,clicks}=fixtures(true);
+ const expected=read({kind:"meeting"});
+ assert.equal(expected.company,"测试公司");
+ const cmd={kind:"meeting",expected,confirmed:true,body:"明天的时间方便吗？"};
+ input.value="原有草稿";
+ assert.equal(read({...cmd,fill:true}),false);
+ assert.equal(input.value,"原有草稿");
+ input.value="";
+ assert.equal(read({...cmd,fill:true}),false);
+ assert.equal(input.value,"");
+ assert.equal(read(cmd),false);
+ incoming.innerText="另一个问题";
+ assert.equal(read(cmd),false);
+ incoming.innerText="暂不考虑";
+ assert.equal(read({kind:"meeting"}),null);
+ assert.equal(clicks(),0);
+});

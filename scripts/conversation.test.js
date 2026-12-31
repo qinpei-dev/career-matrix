@@ -1,0 +1,32 @@
+const vm = require("node:vm");
+const fs = require("node:fs");
+const assert = require("node:assert/strict");
+const el = innerText => ({ innerText, offsetParent: {} });
+const row = el("row"), head = el("A Example"), last = el("hi"), input = el("");
+const name = el("A");
+row.querySelectorAll = s => [s.includes(".name") ? name : el("Example")];
+last.matches = s => s.includes("friend");
+last.querySelectorAll = () => [el("hi")];
+input.tagName = "TEXTAREA";
+input.dispatchEvent = () => {};
+let clicks = 0;
+const button = {...el("发送"),click:()=>clicks++};
+const context={location:new URL("https://www.zhipin.com/web/geek/chat"),Event,
+  document:{querySelectorAll:s=>[s.includes(".user-list")?row:s.includes(".chat-title")?head:
+    s.includes(".message-item")?last:s.includes("#chat-input")?input:button]}};
+vm.runInNewContext(fs.readFileSync("extension/conversation.js","utf8"), context);
+const call=context.conversation;
+const expected=call({});
+assert.equal(expected.name,"A");
+const action={expected,send:true,body:"Hello",confirmed:true};
+assert.equal(call(action),null);
+assert.equal(call({...action,fill:true}),null);
+assert.equal(call({fill:true,body:"Hello"}),null);
+assert.equal(call({body:"Hello"}),null);
+assert.equal(call({confirmed:true}),null);
+assert.equal(input.value,undefined);
+assert.equal(clicks,0);
+name.innerText="B";
+assert.equal(call({}),null);
+name.innerText="A";
+assert.equal(call({}).name,"A");

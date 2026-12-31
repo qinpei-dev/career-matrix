@@ -89,3 +89,19 @@ assert.strictEqual(fromDetail.source_url, "https://www.zhipin.com/job_detail/abc
 assert.strictEqual(extractBossJob(element(""), "https://www.zhipin.com/"), null);
 
 console.log("boss job extraction: valid");
+
+const location = { origin: "https://www.zhipin.com", pathname: "/job_detail/test.html" };
+const expected = location.origin + location.pathname;
+let clicks = 0;
+const button = { textContent: "立即沟通", offsetParent: {}, click: () => clicks++ };
+const buttons = [button];
+const doc = { querySelector: () => ({ querySelectorAll: () => buttons }) };
+assert.strictEqual(context.openBossChat(expected + "other", doc, location), false);
+buttons.push(button);
+assert.strictEqual(context.openBossChat(expected, doc, location), false);
+buttons.pop();
+button.textContent = "继续沟通";
+assert.strictEqual(context.openBossChat(expected, doc, location), false);
+button.textContent = "立即沟通";
+assert.strictEqual(context.openBossChat(expected, doc, location), true);
+assert.strictEqual(clicks, 1);

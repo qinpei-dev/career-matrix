@@ -1,18 +1,21 @@
 {
   "manifest_version": 3,
   "name": "CareerMatrix",
-  "description": "AI-Powered Career Intelligence & Decision System：采集岗位并提供可解释的职业决策支持。",
-  "version": "0.1.5",
+  "description": "CareerMatrix 3.0 · BOSS 直聘与实习僧岗位巡检、GPT 拟稿、桌面队列同步",
+  "version": "3.0.0",
   "permissions": [
     "activeTab",
     "scripting",
     "nativeMessaging",
-    "storage"
+    "storage",
+    "sidePanel",
+    "alarms"
   ],
   "host_permissions": [
     "http://localhost:8000/*",
     "http://127.0.0.1:8000/*",
-    "https://www.zhipin.com/*"
+    "https://www.zhipin.com/*",
+    "https://www.shixiseng.com/*"
   ],
   "action": {
     "default_title": "CareerMatrix"
@@ -50,5 +53,8 @@
         "<all_urls>"
       ]
     }
-  ]
+  ],
+  "side_panel": {
+    "default_path": "panel.html"
+  }
 }

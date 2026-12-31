@@ -39,3 +39,8 @@ native_host/host_manifest.json
 
 # Local database files, uploaded documents and backups
 /data/
+
+# Local generated media and private legacy diagnostic fixtures
+/output/
+/desktop/src/boss_review.js
+/extension/tests/boss-review.test.js
