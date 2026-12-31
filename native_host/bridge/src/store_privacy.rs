@@ -319,9 +319,17 @@ fn protects_and_restores_only_known_targets(){
     assert_eq!(win::saved_acl(&base.join("unrelated")).unwrap(),unrelated);
     let id=result["rollback_id"].as_str().unwrap();
     let reverted=rollback(&base,id).unwrap();assert_eq!(reverted["restored"],3);
-    assert_eq!(win::saved_acl(&base.join("data")).unwrap(),before);
-    assert_eq!(win::saved_acl(&base.join("data/career-v3.sqlite3")).unwrap(),child_before);
-    assert_eq!(win::saved_acl(&base.join("boss-contact-fixture.json")).unwrap(),root_file_before);
+    // Windows may add the auto-inherited marker when it reapplies a DACL.
+    // Require unchanged protection and the same ordered access entries.
+    for (name, original) in [
+        ("data", before),
+        ("data/career-v3.sqlite3", child_before),
+        ("boss-contact-fixture.json", root_file_before),
+    ] {
+        let restored = win::saved_acl(&base.join(name)).unwrap();
+        assert_eq!(original.1, restored.1, "{name}");
+        assert!(acl_semantically_equal(&original.0, &restored.0), "{name}");
+    }
     assert_eq!(fs::read(base.join("data/career-v3.sqlite3")).unwrap(),b"synthetic");
     fs::remove_file(base.join("data/career-v3.sqlite3")).unwrap();fs::remove_dir(base.join("data")).unwrap();
     fs::remove_file(base.join("boss-contact-fixture.json")).unwrap();fs::remove_file(base.join("unrelated")).unwrap();
