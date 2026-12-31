@@ -32,7 +32,10 @@ $job = & $cm jobs run --live --site all --limit 10 --target 'AI Agent 开发实�
 
 ## 开发与验证
 
+导入 PDF 简历和运行完整测试需要 Python 3.12 或 3.13，并在应用调用的 Python 环境安装 PyMuPDF。
+
 ```powershell
+python -m pip install --only-binary=:all: PyMuPDF==1.28.0
 cargo test --locked --manifest-path desktop/Cargo.toml
 cargo test --locked --manifest-path native_host/bridge/Cargo.toml
 $tests = Get-ChildItem desktop/src/*.test.cjs,extension/tests/*.test.js,scripts/conversation.test.js

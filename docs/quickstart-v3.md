@@ -46,6 +46,8 @@ Start-Process -FilePath .\desktop\target\debug\careermatrix.exe
 
 ## 隐私与测试
 
+导入 PDF 和运行测试需要 Python 3.12 或 3.13。在当前 Python 环境执行 `python -m pip install --only-binary=:all: PyMuPDF==1.28.0`，再用 `python -I -c "import fitz"` 验证。
+
 工作数据保存在 data/career-v3.sqlite3，包含个人资料、来信节选和操作记录，未加密。浏览器和 WebView2 使用各自本机配置。不要分享 data、浏览器资料、编译缓存、个性化日志或本地生成的清单。无人值守不调用 Codex CLI，也不将页面原文或来信发送给模型。CLI messages 默认仅返回分类与安全草稿，完整原文留在本人本地工作台。基础脱敏不保证移除所有个人信息。不要粘贴密钥或敏感数据。实习应用不保证录用，不代表平台官方。
 
 ```powershell
