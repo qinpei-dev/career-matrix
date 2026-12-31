@@ -1,0 +1,39 @@
+[package]
+default-run = "careermatrix"
+name = "careermatrix"
+version = "3.0.0"
+edition = "2021"
+build = "build.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+careermatrix-bridge = {path="../native_host/bridge"}
+tauri = { version = "2", features = ["tray-icon","image-png"] }
+tauri-plugin-single-instance = "2"
+serde_json = "1"
+sha2 = "=0.11.3"
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.dev]
+debug = 0
+incremental = true
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "=0.39.1"
+windows-core = "=0.62.2"
+
+tiny-skia = "=0.12.0"
+windows-sys = {version="=0.61.2",features=["Win32_UI_WindowsAndMessaging","Win32_Graphics_Gdi","Win32_UI_Shell","Win32_UI_HiDpi","Win32_UI_Input_KeyboardAndMouse"]}
+
+# The portable build uses dev. Keep vector icon rendering fast during live resize.
+[profile.dev.package.tiny-skia]
+opt-level = 3
+
+[profile.dev.package.tiny-skia-path]
+opt-level = 3

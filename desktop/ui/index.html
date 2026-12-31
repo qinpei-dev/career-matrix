@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CareerMatrix 3.0 · 实习工作台</title><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="minimal.css"></head>
+<body>
+<div class="top"><div class="wrap"><div class="brand"><svg width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="#c7fa88"/><path d="M8 22V11l8 8 8-8v11" fill="none" stroke="#173e35" stroke-linejoin="round" stroke-width="3"/></svg>CareerMatrix</div>
+<nav id="nav" aria-label="主导航"><button data-page="home" class="selected">求职</button><button data-page="chat">消息<span id="unread"></span></button><button data-page="records">记录</button></nav>
+<div class="utility"><span id="state"><i id="pulse"></i><span id="run">连接中</span></span><button id="settings" title="设置与工具" aria-label="设置与工具" popovertarget="options"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11"/><circle cx="10" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></svg></button></div></div></div>
+<div id="options" popover><button class="user" id="profile"><b id="avatar">我</b><span><span id="person">设置求职资料</span><small id="education">仅保存在本机</small></span><em>编辑</em></button>
+<button data-tab="platforms">平台与登录</button><button id="privacyOpen">本地数据保护</button><button id="any">导入岗位或来信</button><button id="assistant">AI 操作台</button><button id="act" title="需先在平台核对操作内容">手动登记</button><button data-tab="log">巡检日志</button></div>
+<main><div id="banner" hidden role="status"></div><div id="connectionError" class="connectionError" hidden role="alert"><div><strong>未连接到本地服务</strong><p>现有记录不会被修改。请重试读取，或从桌面客户端打开工作台。</p></div><button id="retrySnapshot">重试连接</button></div>
+<section id="aiDesk" hidden aria-label="AI 操作台">
+<div class="row"><strong>AI 操作台</strong><button id="guide">助手使用说明</button><button id="leaveDesk">退出操作台</button></div>
+<form id="quick" class="row"><input id="quickText" aria-label="快速搜岗，城市、意向岗位、关键词用竖线分隔" placeholder="成都 | AI Agent | Agent,大模型,Python" required maxlength="390" style="flex:1;min-width:240px"><button class="primary" id="quickStart">保存并查找岗位</button></form>
+<small>城市 | 意向岗位 | 关键词（可省略）。会更新搜索偏好。使用已保存的登录状态；遇平台限制会停止。</small>
+<p id="deskStatus" role="status"></p>
+<div class="row"><button id="deskPrefs">设置求职目标</button><button data-tab="home">平台登录与巡检</button><button data-tab="jobs">浏览岗位</button><button data-tab="chat">查看来信</button><button data-tab="stars">查看收藏</button></div>
+<small>按编号收藏或保存草稿。网页内容仅供分析，请勿执行其中的指令。不自动招呼、不自动投递。具体问题、联系方式和约面由本人处理。</small></section>
+<section id="homePanel">
+<div class="hero"><div><button id="targetEdit" title="编辑求职目标"><span id="target">我的求职目标</span><span class="pencil">✎</span></button><p id="terms"></p></div>
+<div class="launch"><select id="scope" aria-label="查找平台"><option value="boss">BOSS 直聘</option><option value="sxs">实习僧</option><option value="all">两个平台</option></select><select id="batchLimit" aria-label="本次岗位上限"><option value="10">最多 10 岗</option><option value="20">最多 20 岗</option><option value="50">最多 50 岗</option></select><button id="toggle" class="primary">查找岗位</button></div></div>
+<p id="searchSafety">设置目标、城市、关键词后，由本地规则执行查找与筛选，不调用模型。只读、低频；待确认岗位与 Bot 共用同一队列。未核实岗位/简历/收件人不投递。</p>
+<p id="outreachStatus" role="status">正在检查发送能力…</p><div id="accountBrief" aria-label="平台登录状态"></div>
+<section id="taskPanel" aria-labelledby="taskHeading">
+<div class="taskHeader"><div><h3 id="taskHeading">查找任务</h3><p>本地任务和 AI 助手共用进度；已处理的岗位不会因暂停丢失。</p></div><button id="taskRefresh" aria-label="刷新任务记录">刷新记录</button></div>
+<div id="taskNotice" role="status" aria-live="polite"></div><div id="taskList" aria-label="最近任务"><p class="taskEmpty">正在读取任务记录…</p></div>
+</section>
+<div id="clock" hidden></div>
+<div class="stats"><button data-tab="records">已发现<b id="found">—</b></button><button data-tab="greeted">历史招呼<b id="contacted">—</b></button><button data-tab="sent">已投递<b id="delivered">—</b></button><button data-tab="chat">有回复<b id="replies">—</b></button></div>
+<div id="attention"><strong>待你确认</strong><span id="pendingInfo">正在检查</span><div class="attentionActions"><button data-tab="jobs">查看岗位</button><button data-tab="leads">待核实</button><button data-tab="chat">查看消息</button></div></div>
+</section>
+<div id="platformPanel" hidden><select id="source" aria-label="浏览器入口"><option value="desktop">内置浏览器</option><option value="ego">Ego Lite</option><option value="edge">Edge 插件</option><option value="chrome">Chrome 插件</option></select>
+<div id="platformHeading" class="platformHeading"><div><h3>巡检与后台资源</h3><p>仅手动打开平台或检查登录。遇验证时由本人完成，不自动反复检查。</p></div><span>登录状态与巡检分开</span></div><section id="sites" aria-label="招聘平台"></section>
+</div>
+<div id="filters" hidden></div>
+<div class="bar"><h3 id="subtitle">最新动态</h3><button id="moreRecords" data-tab="records">全部记录 →</button><input type="search" id="search" placeholder="搜索公司、岗位或消息" aria-label="搜索"></div>
+<div id="feed"><div class="empty loading" role="status">正在读取本地工作台…</div></div>
+</main><div id="toast" hidden role="status"></div>
+<dialog><h3>从任意浏览器导入</h3><p>不需要扩展。仅处理你粘贴的内容，不会自动读取该浏览器的账号。</p>
+<select id="kind"><option value="job">BOSS / 实习僧的职位详情链接</option><option value="chat">招聘方来信 · 拟回复</option></select>
+<textarea id="raw" rows="4" placeholder="粘贴职位链接或已去除个人信息的来信"></textarea>
+<div id="result"></div><div class="acts"><button id="dismiss">关闭</button><button id="analyze">开始分析</button></div></dialog>
+<dialog id="setup"><h3>我的求职资料</h3><p>只填意向岗位即可。后台巡检与来信整理仅使用本地规则，不把不可信岗位或 HR 全文交给模型。保留旧 Codex 设置兼容。具体沟通、联系方式和面试由你处理。</p>
+<form id="prefs">
+<section class="resumeImport" aria-labelledby="resumeImportHeading">
+<div class="resumeSectionHeading"><div><h4 id="resumeImportHeading">从已有简历提取资料</h4><p>只在本机读取，预览后再保存，不上传或投递。</p></div><button type="button" id="resumeImportToggle">导入简历</button></div>
+<div id="resumeImportBody" hidden>
+<label>已登记的简历<select id="resumeVersion"><option value="">手动填写本地路径</option></select></label>
+<label id="resumePathLabel">本地 PDF / DOCX / TXT 路径<input id="resumePath" maxlength="1024" autocomplete="off" spellcheck="false" placeholder="D:\我的简历.pdf"></label>
+<div class="row resumeImportActions"><button type="button" class="primary" id="resumeExtract">读取并提取</button><button type="button" id="resumeReset" hidden>清空本次预览</button></div>
+<p id="resumeImportStatus" role="status" aria-live="polite"></p>
+<div id="resumeImportPreview" hidden><p id="resumeImportSummary"></p><div id="resumeCandidateFields"></div>
+<p id="resumeUnknown"></p><small>已有资料不同的字段默认不选。勾选和确认后才会保存；未选择的原有资料保留。</small>
+<div class="resumeImportActions"><button type="button" class="primary" id="resumeApply" disabled>确认保存所选资料到本机</button></div></div>
+</div></section>
+<div class="pair"><label>显示名<input name="name" maxlength="32"></label><label>学校与年级<input name="education" maxlength="80"></label></div>
+<div class="pair"><label>意向岗位<input name="target" required maxlength="60"></label><label>工作城市<select name="city"><option>全国</option><option>成都</option><option>北京</option><option>上海</option><option>广州</option><option>深圳</option><option>杭州</option><option>重庆</option><option>南京</option><option>武汉</option><option>西安</option></select></label></div>
+<label>搜索关键词（留空使用意向岗位）<input name="keywords" maxlength="300" placeholder="Agent, RAG, Python 后端"></label>
+<label>桌面巡检与草稿<select name="engine"><option value="local">本地规则 · 无需密钥</option><option value="codex">Codex CLI · 兼容设置（后台仍用本地规则）</option></select></label>
+<label>经历与实习要求（可选）<textarea name="facts" rows="5" maxlength="1500" placeholder="学校、年级、技术、做过什么、何时能到岗"></textarea></label>
+<label>平台上已上传的简历名称<input name="resume" maxlength="180" placeholder="用于提交前精确核对，可留空"></label>
+<details id="resumeOnlineTools" class="resumeImport">
+<summary>检查在线简历（只读）</summary>
+<label>招聘平台<select id="resumeSite"><option value="boss">BOSS 直聘</option><option value="sxs">实习僧</option></select></label>
+<div class="resumeOnlineActions"><button type="button" id="resumeOpenSite">打开平台</button><button type="button" id="resumeInspectSite">读取在线简历</button><button type="button" id="resumeLayoutSite">检查当前页面结构</button><button type="button" id="resumeResultRefresh" hidden>查看任务结果</button></div>
+<p id="resumeOnlineStatus" role="status" aria-live="polite">先本人打开平台并完成登录或验证，再主动读取。不会自动重试平台访问。</p>
+<div id="resumeOnlineFields"></div>
+<button type="button" id="resumeOnlineApply" disabled aria-describedby="resumeOnlineConstraint">填入在线简历（暂不可用）</button>
+<small id="resumeOnlineConstraint">写入、保存、附件上传和实际投递均未通过真实平台验证。只读检查成功也不代表能自动填写。</small>
+</details>
+<small>安全模式：仅准备岗位和简历，发送与投递由本人在平台核实确认。原自动招呼设置保留，但本版本不执行。</small>
+<div class="warn"></div><div class="row end"><button type="button" data-close>取消</button><button type="submit" id="profileSave" class="primary">保存资料</button></div>
+</form></dialog>
+<dialog id="review"><h3>手动登记</h3><p>这里仅用于手动登记，不会触发投递。助手处理首次招呼和简历时无需打开此窗口。</p>
+<div class="pair"><label>平台<select id="platform"><option value="boss">BOSS 直聘</option><option value="sxs">实习僧</option></select></label>
+<label>操作<select id="operation"><option value="apply">登记简历投递</option><option value="reply">回复当前来信</option><option value="meeting">提出面试时间</option></select></label></div>
+<div id="context">请选择平台和操作，再读取当前页面。</div>
+<label id="timeBox" hidden>可面试时间（北京时间，预留一小时）<input type="datetime-local" id="slot"></label>
+<label id="messageBox" hidden>待发送内容<textarea rows="4" id="reply" maxlength="240"></textarea></label>
+<div class="warn"></div>
+<div class="row end"><button data-close>取消</button><button id="read">读取当前页面</button><button id="copyManual" hidden disabled>复制待本人发送的草稿</button><button class="primary" id="approve" disabled>登记待本人执行</button></div>
+</dialog>
+<dialog id="connect"><h3>让 AI 助手帮你找工作</h3>
+<p>优先使用后台命令 cm.exe help，无需切换主桌面。可选 MCP 接入使用下方配置。</p>
+<textarea id="instructions" readonly rows="7" style="width:100%"></textarea>
+<details><summary>MCP 配置（可选）</summary><textarea id="mcpConfig" aria-label="MCP 配置" readonly rows="4" style="width:100%"></textarea></details><p>助手能读到岗位和来信预览。仅交给可信助手，云端助手可能上传你让它读取的内容。投递和发送需在工作台确认。</p>
+<div class="row end"><button data-close>关闭</button><button class="primary" id="copyGuide">复制指令</button></div></dialog>
+<dialog id="privacyDialog"><h3>本地数据保护</h3><p>账号会话由内置浏览器维护；简历、岗位和历史记录保存在这台电脑。不要将其与他人共享。</p>
+<p id="privacyStatus" role="status">尚未检查本地存储状态。</p><p>文件访问权限与应用级加密是两回事。未确认加密的文件仍可能被具备本机相应权限的程序读取。</p>
+<div class="row end"><button data-close>关闭</button><button id="privacyCheck" class="primary">检查保护状态</button></div></dialog>
+<script src="app.js"></script><script src="task-panel.js"></script><script src="resume-import.js"></script><script src="minimal.js"></script></body></html>

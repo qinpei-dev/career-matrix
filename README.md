@@ -1,5 +1,12 @@
 # CareerMatrix
 
+## 3.0 Windows 本地桌面版（功能分支）
+
+Rust + Tauri 2 + SQLite，保留完整工作台与轻量后台调度。招聘页面使用一个 WebView2 执行器串行运行，本地任务支持状态、暂停、恢复与取消。关闭窗口后释放 WebView，保留登录配置和本地历史。
+
+[Windows 安装和使用](docs/quickstart-v3.md) · [紧凑 CLI / IPC](docs/compact-cli.md)。当前线上后台自动发送、投递和简历写入仍未验收，不能以模拟测试或点击结果认定成功。
+
+
 > AI-Powered Career Intelligence & Decision System
 
 CareerMatrix 是面向本地演示与技术交流的职业决策工作区：保存岗位和简历，以简历片段检索为证据，生成可追溯的岗位分析与可编辑的定制简历。分数表示规则下的要求覆盖程度，不是录用概率。系统不会自动投递或发送招聘消息。
